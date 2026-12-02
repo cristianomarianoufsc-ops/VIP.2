@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { nanoid } from 'nanoid';
 import prisma from '../../lib/prisma';
+import { getImageShareUrl } from '../../lib/siteUrl';
 import { v2 as cloudinary } from 'cloudinary';
 
 cloudinary.config({
@@ -95,8 +96,7 @@ export async function POST(request: NextRequest) {
     }
 
     const publicUrl = cloudinaryUploadResult.secure_url;
-    const baseUrlForShortUrl = process.env.NEXT_PUBLIC_BASE_URL || (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'https://vip-2-biy47o94b-cristianomarianoufscs-projects.vercel.app');
-    const shortUrl = `${baseUrlForShortUrl}/img/${shortId}`;
+    const shortUrl = getImageShareUrl(shortId);
     
     const newImage = await prisma.image.create({
       data: {

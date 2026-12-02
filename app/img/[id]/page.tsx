@@ -1,5 +1,6 @@
 import { Metadata } from 'next';
 import prisma from '../../lib/prisma';
+import { SITE_BASE_URL } from '../../lib/siteUrl';
 import ImageViewer from './ImageViewer';
 
 export const dynamic = 'force-dynamic';
@@ -7,11 +8,6 @@ export const revalidate = 0;
 
 interface ImagePageProps {
   params: Promise<{ id: string }>;
-}
-
-function getBaseUrl() {
-  // Prioriza o domínio oficial conforme solicitado
-  return 'https://vip-2-kohl.vercel.app';
 }
 
 async function getImage(id: string) {
@@ -29,13 +25,12 @@ async function getImage(id: string) {
 export async function generateMetadata({ params }: ImagePageProps): Promise<Metadata> {
   const { id } = await params;
   const image = await getImage(id);
-  const baseUrl = getBaseUrl();
-  const fullUrl = `${baseUrl}/img/${id}`;
+  const fullUrl = `${SITE_BASE_URL}/img/${encodeURIComponent(id)}`;
 
   if (!image) {
     return {
       title: 'Imagem não encontrada',
-      metadataBase: new URL(baseUrl),
+      metadataBase: new URL(SITE_BASE_URL),
     };
   }
 
@@ -46,7 +41,7 @@ export async function generateMetadata({ params }: ImagePageProps): Promise<Meta
   return {
     title,
     description,
-    metadataBase: new URL(baseUrl),
+    metadataBase: new URL(SITE_BASE_URL),
     openGraph: {
       title,
       description,
