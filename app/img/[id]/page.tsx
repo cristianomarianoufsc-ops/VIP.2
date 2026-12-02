@@ -35,7 +35,7 @@ export async function generateMetadata({ params }: ImagePageProps): Promise<Meta
   }
 
   const title = `VIP - Visualizador de imagens protegidas`;
-  const description = "Visualize esta imagem compartilhada via VIP Image Host.";
+  const description = "Toque para abrir e ver a imagem completa.";
   const previewImageUrl = image.imageUrl;
 
   return {
