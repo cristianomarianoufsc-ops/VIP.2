@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { nanoid } from 'nanoid';
 import prisma from '../../lib/prisma';
+import { getCachedImageByShortId } from '../../lib/cachedImage';
 import { getImageShareUrl } from '../../lib/siteUrl';
 import { v2 as cloudinary } from 'cloudinary';
 
@@ -107,6 +108,12 @@ export async function POST(request: NextRequest) {
       },
     });
     
+    try {
+      await getCachedImageByShortId(newImage.shortId);
+    } catch (cacheError) {
+      console.error('Image preview cache warmup failed:', cacheError);
+    }
+
     return NextResponse.json(
       {
         success: true,

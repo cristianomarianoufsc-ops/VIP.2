@@ -1,5 +1,5 @@
 import { Metadata } from 'next';
-import prisma from '../../lib/prisma';
+import { getCachedImageByShortId } from '../../lib/cachedImage';
 import { SITE_BASE_URL } from '../../lib/siteUrl';
 import ImageViewer from './ImageViewer';
 
@@ -12,10 +12,7 @@ interface ImagePageProps {
 
 async function getImage(id: string) {
   try {
-    const image = await prisma.image.findUnique({
-      where: { shortId: id },
-    });
-    return image;
+    return await getCachedImageByShortId(id);
   } catch (error) {
     console.error('Database error:', error);
     return null;
