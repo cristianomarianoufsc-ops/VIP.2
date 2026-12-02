@@ -12,6 +12,8 @@ import {
   ArrowUpRight,
   LoaderCircle,
   Sparkles,
+  X,
+  ZoomIn,
 } from 'lucide-react';
 
 interface UploadedImage {
@@ -30,7 +32,11 @@ interface UploadError {
 
 export default function Upload() {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const closeModalRef = useRef<HTMLButtonElement>(null);
+  const modalRef = useRef<HTMLDivElement>(null);
   const [images, setImages] = useState<UploadedImage[]>([]);
+  const [selectedImage, setSelectedImage] = useState<UploadedImage | null>(null);
+  const [modalCopied, setModalCopied] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<UploadError | null>(null);
@@ -53,6 +59,48 @@ export default function Upload() {
     }
     fetchImages();
   }, []);
+
+  useEffect(() => {
+    if (!selectedImage) return;
+
+    const previouslyFocused = document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const handleModalKeys = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setSelectedImage(null);
+        return;
+      }
+
+      if (event.key !== 'Tab' || !modalRef.current) return;
+
+      const focusable = modalRef.current.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'
+      );
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last?.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first?.focus();
+      }
+    };
+
+    window.addEventListener('keydown', handleModalKeys);
+    closeModalRef.current?.focus();
+
+    return () => {
+      window.removeEventListener('keydown', handleModalKeys);
+      document.body.style.overflow = previousOverflow;
+      previouslyFocused?.focus();
+    };
+  }, [selectedImage]);
 
   const handleFileSelect = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -235,10 +283,19 @@ export default function Upload() {
             <div className="image-grid">
               {images.map((image) => (
                 <article key={image.shortId} className="image-card">
-                  <div className="upload-image-frame">
+                  <button
+                    type="button"
+                    className="upload-image-frame image-preview-button"
+                    onClick={() => {
+                      setModalCopied(false);
+                      setSelectedImage(image);
+                    }}
+                    aria-label={`Ampliar imagem ${image.fileName}`}
+                  >
                     <img src={image.imageUrl || image.shortUrl} alt={image.fileName} />
                     <span className="image-badge"><Sparkles size={12} aria-hidden="true" /> VIP</span>
-                  </div>
+                    <span className="preview-overlay"><ZoomIn size={16} aria-hidden="true" /> Ver imagem completa</span>
+                  </button>
                   <div className="image-card-body">
                     <div className="image-card-title">
                       <p title={image.fileName}>{image.fileName}</p>
@@ -266,6 +323,71 @@ export default function Upload() {
 
         <footer className="upload-footer"><span>VIP<span className="footer-dot">.</span></span><p>Compartilhamento visual com mais cuidado.</p></footer>
       </div>
+
+      {selectedImage && (
+        <div
+          className="image-modal-backdrop"
+          role="presentation"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setSelectedImage(null);
+          }}
+        >
+          <div
+            ref={modalRef}
+            className="image-modal-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="image-modal-title"
+          >
+            <header className="image-modal-header">
+              <div>
+                <span>IMAGEM DA SUA BIBLIOTECA</span>
+                <h2 id="image-modal-title">{selectedImage.fileName}</h2>
+              </div>
+              <button
+                ref={closeModalRef}
+                type="button"
+                className="modal-close-button"
+                onClick={() => setSelectedImage(null)}
+                aria-label="Fechar imagem ampliada"
+              >
+                <X size={19} aria-hidden="true" />
+              </button>
+            </header>
+            <div className="image-modal-stage">
+              <img
+                src={selectedImage.imageUrl || selectedImage.shortUrl}
+                alt={selectedImage.fileName}
+              />
+            </div>
+            <footer className="image-modal-footer">
+              <span>{formatFileSize(selectedImage.fileSize)}</span>
+              <div>
+                <button
+                  type="button"
+                  className="copy-button modal-copy-button"
+                  onClick={() => {
+                    copyToClipboard(selectedImage.shortUrl);
+                    setModalCopied(true);
+                    setTimeout(() => setModalCopied(false), 3000);
+                  }}
+                >
+                  <Copy size={15} aria-hidden="true" />
+                  {modalCopied ? 'Link copiado' : 'Copiar link'}
+                </button>
+                <a
+                  href={selectedImage.shortUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="open-link modal-open-link"
+                >
+                  Abrir link <ArrowUpRight size={15} aria-hidden="true" />
+                </a>
+              </div>
+            </footer>
+          </div>
+        </div>
+      )}
     </main>
   );
 }

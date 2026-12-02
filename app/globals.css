@@ -975,11 +975,46 @@ button {
   background: #e8ede7;
 }
 
+.image-preview-button {
+  width: 100%;
+  display: block;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  text-align: left;
+  cursor: zoom-in;
+}
+
+.image-preview-button:focus-visible {
+  outline: 3px solid #96b9a2;
+  outline-offset: 3px;
+}
+
 .upload-image-frame img {
   width: 100%;
   height: 100%;
   display: block;
   object-fit: cover;
+}
+
+.preview-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  color: white;
+  background: rgba(15, 30, 23, .46);
+  font-size: 11px;
+  font-weight: 700;
+  opacity: 0;
+  transition: opacity .18s ease;
+}
+
+.image-preview-button:hover .preview-overlay,
+.image-preview-button:focus-visible .preview-overlay {
+  opacity: 1;
 }
 
 .image-badge {
@@ -1070,6 +1105,140 @@ button {
   margin-top: 11px;
   color: #96a098;
   font-size: 9px;
+}
+
+.image-modal-backdrop {
+  position: fixed;
+  z-index: 1000;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(12, 21, 17, .84);
+  backdrop-filter: blur(7px);
+}
+
+.image-modal-dialog {
+  width: min(1040px, 100%);
+  max-height: calc(100vh - 48px);
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, .14);
+  border-radius: 12px;
+  background: #f8faf6;
+  box-shadow: 0 28px 90px rgba(0, 0, 0, .35);
+}
+
+.image-modal-header,
+.image-modal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 15px 19px;
+}
+
+.image-modal-header {
+  min-width: 0;
+  border-bottom: 1px solid #e3e8e2;
+}
+
+.image-modal-header > div {
+  min-width: 0;
+}
+
+.image-modal-header > div > span {
+  display: block;
+  margin-bottom: 4px;
+  color: #86938b;
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: .12em;
+}
+
+.image-modal-header h2 {
+  overflow: hidden;
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--serif);
+  font-size: 17px;
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.modal-close-button {
+  width: 37px;
+  height: 37px;
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid #dce4dc;
+  border-radius: 50%;
+  color: #4b5d53;
+  background: white;
+  cursor: pointer;
+  transition: background .16s ease, color .16s ease;
+}
+
+.modal-close-button:hover {
+  color: white;
+  background: var(--green-dark);
+}
+
+.image-modal-stage {
+  min-height: 180px;
+  display: grid;
+  place-items: center;
+  overflow: auto;
+  padding: 18px;
+  background: #101914;
+}
+
+.image-modal-stage img {
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: calc(100vh - 190px);
+  display: block;
+  object-fit: contain;
+}
+
+.image-modal-footer {
+  min-height: 65px;
+  border-top: 1px solid #e3e8e2;
+}
+
+.image-modal-footer > span {
+  color: #7f8d84;
+  font-size: 10px;
+}
+
+.image-modal-footer > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.modal-copy-button,
+.modal-open-link {
+  min-width: 112px;
+  height: 37px;
+  padding: 0 11px;
+  font-size: 10px;
+}
+
+.modal-open-link {
+  color: #fff;
+  border-color: var(--green-dark);
+  background: var(--green-dark);
+}
+
+.modal-open-link:hover {
+  color: #fff;
+  border-color: #236f5b;
+  background: #236f5b;
 }
 
 .upload-footer {
@@ -1297,6 +1466,33 @@ button {
 
   .upload-image-frame {
     height: 220px;
+  }
+
+  .image-modal-backdrop {
+    place-items: end center;
+    padding: 0;
+  }
+
+  .image-modal-dialog {
+    width: 100%;
+    max-height: 100dvh;
+    height: 100dvh;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .image-modal-stage {
+    min-height: 0;
+    padding: 12px;
+  }
+
+  .image-modal-stage img {
+    max-height: 100%;
+  }
+
+  .image-modal-header,
+  .image-modal-footer {
+    padding: 13px 16px;
   }
 
   .upload-footer {
