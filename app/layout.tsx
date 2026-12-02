@@ -13,8 +13,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "VIP Image Host",
-  description: "Hospede e compartilhe suas imagens facilmente",
+  title: "VIP — Visualizador de Imagens Protegidas",
+  description: "Envie imagens, crie links e compartilhe com desfoque interativo e marca d’água.",
   viewport: "width=device-width, initial-scale=1",
 };
 

@@ -2,7 +2,17 @@
 
 import { useRef, useState, useEffect } from 'react';
 import Link from 'next/link';
-import { Copy, ArrowLeft, AlertCircle, CheckCircle } from 'lucide-react';
+import {
+  Copy,
+  ArrowLeft,
+  AlertCircle,
+  CheckCircle,
+  Image as ImageIcon,
+  UploadCloud,
+  ArrowUpRight,
+  LoaderCircle,
+  Sparkles,
+} from 'lucide-react';
 
 interface UploadedImage {
   shortId: string;
@@ -127,43 +137,66 @@ export default function Upload() {
   };
 
   return (
-    <div className="min-h-screen bg-white p-8">
-      <div className="max-w-4xl mx-auto">
-        <div className="flex items-center gap-4 mb-8">
+    <main className="upload-page">
+      <div className="upload-shell">
+        <header className="upload-header">
+          <Link href="/" className="brand" aria-label="VIP, página inicial">
+            <span className="brand-mark">V</span>
+            <span className="brand-name">VIP<span>.</span></span>
+          </Link>
           <Link
             href="/"
-            className="flex items-center gap-2 px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
+            className="back-link"
           >
             <ArrowLeft className="w-4 h-4" />
-            Voltar
+            Página inicial
           </Link>
-          <h1 className="text-3xl font-bold text-black">Banco de Imagens</h1>
-        </div>
+        </header>
+
+        <section className="upload-intro">
+          <div>
+            <div className="eyebrow"><span /> SUA BIBLIOTECA VIP</div>
+            <h1>Suas imagens,<br /><em>em um só lugar.</em></h1>
+            <p>Envie uma imagem para criar um link de compartilhamento.</p>
+          </div>
+          <div className="library-summary">
+            <span className="summary-icon"><ImageIcon size={19} aria-hidden="true" /></span>
+            <span><strong>{images.length.toString().padStart(2, '0')}</strong><small>{images.length === 1 ? 'imagem enviada' : 'imagens enviadas'}</small></span>
+          </div>
+        </section>
 
         {error && (
-          <div className="bg-red-50 border border-red-200 rounded-lg p-4 mb-8 flex gap-3">
-            <AlertCircle className="w-5 h-5 text-red-600 flex-shrink-0 mt-0.5" />
+          <div className="notice notice-error" role="alert">
+            <AlertCircle size={19} aria-hidden="true" />
             <div>
-              <h3 className="font-semibold text-red-800">{error.message}</h3>
+              <h3>{error.message}</h3>
               {error.detail && (
-                <p className="text-red-700 text-sm mt-1">{error.detail}</p>
+                <p>{error.detail}</p>
               )}
             </div>
           </div>
         )}
 
         {success && (
-          <div className="bg-green-50 border border-green-200 rounded-lg p-4 mb-8 flex gap-3">
-            <CheckCircle className="w-5 h-5 text-green-600 flex-shrink-0 mt-0.5" />
-            <p className="text-green-800">{success}</p>
+          <div className="notice notice-success" role="status" aria-live="polite">
+            <CheckCircle size={19} aria-hidden="true" />
+            <p>{success}</p>
           </div>
         )}
 
-        <div className="bg-gray-50 border-2 border-dashed border-gray-300 rounded-lg p-8 text-center mb-8">
+        <section className="upload-panel">
+          <div className="upload-panel-heading">
+            <span className="upload-icon"><UploadCloud size={22} aria-hidden="true" /></span>
+            <div><h2>Adicionar imagem</h2><p>Envie um novo arquivo para sua biblioteca.</p></div>
+          </div>
+          <div className="upload-dropzone">
+            <span className="dropzone-icon"><ImageIcon size={24} aria-hidden="true" /></span>
+            <strong>Escolha uma imagem do seu dispositivo</strong>
+            <p>JPEG, PNG, WebP ou GIF · até 5 MB</p>
           <input
             ref={fileInputRef}
             type="file"
-            accept="image/*"
+            accept="image/jpeg,image/png,image/webp,image/gif"
             onChange={handleFileSelect}
             disabled={uploading}
             className="hidden"
@@ -171,66 +204,68 @@ export default function Upload() {
           <button
             onClick={() => fileInputRef.current?.click()}
             disabled={uploading}
-            className="bg-blue-600 hover:bg-blue-700 disabled:bg-gray-400 text-white font-semibold py-2 px-6 rounded-lg transition-colors"
+            className="button-primary upload-button"
           >
-            {uploading ? 'Enviando...' : 'Selecionar Imagem'}
+            {uploading ? <><LoaderCircle size={17} className="spin-icon" aria-hidden="true" /> Enviando imagem...</> : <><UploadCloud size={17} aria-hidden="true" /> Selecionar imagem</>}
           </button>
-          <p className="text-gray-600 mt-4">Clique para selecionar uma imagem</p>
-          <p className="text-gray-500 text-sm mt-2">
-            Formatos aceitos: JPEG, PNG, WebP, GIF • Tamanho máximo: 5MB
-          </p>
-        </div>
+            <span className="upload-footnote"><Sparkles size={14} aria-hidden="true" /> O link fica pronto após o envio.</span>
+          </div>
+        </section>
 
-        <div>
-          <h2 className="text-2xl font-bold text-black mb-4">
-            Suas Imagens ({images.length})
-          </h2>
+        <section className="gallery-section">
+          <div className="gallery-heading">
+            <div><div className="eyebrow"><span /> BIBLIOTECA</div><h2>Imagens enviadas</h2></div>
+            <span className="gallery-count">{images.length} {images.length === 1 ? 'arquivo' : 'arquivos'}</span>
+          </div>
 
           {loading ? (
-            <p className="text-gray-600">Carregando imagens...</p>
+            <div className="loading-grid" role="status" aria-label="Carregando imagens">
+              <div className="loading-card" /><div className="loading-card" />
+            </div>
           ) : images.length === 0 ? (
-            <p className="text-gray-600">Nenhuma imagem enviada ainda.</p>
+            <div className="empty-state">
+              <span className="empty-icon"><ImageIcon size={23} aria-hidden="true" /></span>
+              <h3>Sua biblioteca começa aqui</h3>
+              <p>Quando você enviar uma imagem, ela aparecerá nesta área.</p>
+              <button className="text-link empty-action" onClick={() => fileInputRef.current?.click()}>
+                Enviar primeira imagem <ArrowUpRight size={15} aria-hidden="true" />
+              </button>
+            </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="image-grid">
               {images.map((image) => (
-                <div
-                  key={image.shortId}
-                  className="border border-gray-200 rounded-lg overflow-hidden bg-white hover:shadow-lg transition-shadow"
-                >
-                  <img
-                    src={image.imageUrl || image.shortUrl}
-                    alt={image.fileName}
-                    className="w-full h-48 object-cover"
-                  />
-                  <div className="p-4">
-                    <p className="text-sm text-gray-700 font-medium truncate mb-3">
-                      {image.fileName}
-                    </p>
-                    <div className="flex flex-col gap-2">
+                <article key={image.shortId} className="image-card">
+                  <div className="upload-image-frame">
+                    <img src={image.imageUrl || image.shortUrl} alt={image.fileName} />
+                    <span className="image-badge"><Sparkles size={12} aria-hidden="true" /> VIP</span>
+                  </div>
+                  <div className="image-card-body">
+                    <div className="image-card-title">
+                      <p title={image.fileName}>{image.fileName}</p>
+                      <span>{formatFileSize(image.fileSize)}</span>
+                    </div>
+                    <div className="image-link-row">
                       <button
                         onClick={() => copyToClipboard(image.shortUrl)}
-                        className="w-full flex items-center justify-center gap-2 px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors text-sm"
+                        className="copy-button"
                       >
                         <Copy className="w-4 h-4" />
-                        Copiar Link
+                        Copiar link
                       </button>
-                      <p className="text-xs text-gray-500 break-all">
-                        {image.shortUrl}
-                      </p>
+                      <a href={image.shortUrl} target="_blank" rel="noreferrer" className="open-link" aria-label={`Abrir imagem ${image.fileName}`}>
+                        <ArrowUpRight size={17} aria-hidden="true" />
+                      </a>
                     </div>
-                    <div className="flex justify-between items-center mt-3 text-xs text-gray-500">
-                      <span>{new Date(image.createdAt).toLocaleDateString("pt-BR")}</span>
-                      {image.fileSize && (
-                        <span>{formatFileSize(image.fileSize)}</span>
-                      )}
-                    </div>
+                    <div className="image-date">{new Date(image.createdAt).toLocaleDateString('pt-BR')}</div>
                   </div>
-                </div>
+                </article>
               ))}
             </div>
           )}
-        </div>
+        </section>
+
+        <footer className="upload-footer"><span>VIP<span className="footer-dot">.</span></span><p>Compartilhamento visual com mais cuidado.</p></footer>
       </div>
-    </div>
+    </main>
   );
 }
