@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState, type PointerEvent } from 'react';
 
 interface ImageViewerProps {
   imageUrl: string;
@@ -9,9 +9,32 @@ interface ImageViewerProps {
 
 export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
   const [isPressed, setIsPressed] = useState(false);
+  const activeTouchPointers = useRef(new Set<number>());
 
-  const handlePressStart = () => setIsPressed(true);
-  const handlePressEnd = () => setIsPressed(false);
+  const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === 'touch') {
+      event.currentTarget.setPointerCapture(event.pointerId);
+      activeTouchPointers.current.add(event.pointerId);
+      setIsPressed(activeTouchPointers.current.size >= 2);
+      return;
+    }
+
+    if (event.pointerType === 'mouse') setIsPressed(true);
+  };
+
+  const handlePointerEnd = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === 'touch') {
+      activeTouchPointers.current.delete(event.pointerId);
+      setIsPressed(activeTouchPointers.current.size >= 2);
+      return;
+    }
+
+    setIsPressed(false);
+  };
+
+  const handlePointerLeave = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === 'mouse') setIsPressed(false);
+  };
 
   return (
     <div 
@@ -32,11 +55,10 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
         WebkitUserSelect: 'none',
         touchAction: 'none'
       }}
-      onMouseDown={handlePressStart}
-      onMouseUp={handlePressEnd}
-      onMouseLeave={handlePressEnd}
-      onTouchStart={handlePressStart}
-      onTouchEnd={handlePressEnd}
+      onPointerDown={handlePointerDown}
+      onPointerUp={handlePointerEnd}
+      onPointerCancel={handlePointerEnd}
+      onPointerLeave={handlePointerLeave}
       onContextMenu={(e) => e.preventDefault()}
     >
       <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', maxWidth: '100%', maxHeight: '100%' }}>
@@ -103,7 +125,7 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
             border: '1px solid rgba(255,255,255,0.2)',
             boxShadow: '0 4px 15px rgba(0,0,0,0.5)'
           }}>
-            Pressione para visualizar
+            Segure para ver · 2 dedos no celular
           </div>
         )}
       </div>
