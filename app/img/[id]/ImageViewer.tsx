@@ -51,10 +51,20 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
   }, []);
 
   useEffect(() => {
-    const orientationQuery = window.matchMedia('(orientation: landscape) and (pointer: coarse)');
+    const landscapeQuery = window.matchMedia('(orientation: landscape)');
+    const coarsePointerQuery = window.matchMedia('(pointer: coarse)');
 
     const updateOrientation = () => {
-      const nextIsLandscapeMobile = orientationQuery.matches;
+      const hasTouchInput =
+        navigator.maxTouchPoints > 0 ||
+        'ontouchstart' in window ||
+        coarsePointerQuery.matches;
+      const screenIsLandscape = window.screen.orientation?.type.startsWith('landscape') ?? false;
+      const nextIsLandscapeMobile =
+        hasTouchInput &&
+        (landscapeQuery.matches ||
+          window.innerWidth > window.innerHeight ||
+          screenIsLandscape);
       const wasLandscapeMobile = isLandscapeMobileRef.current;
 
       isLandscapeMobileRef.current = nextIsLandscapeMobile;
@@ -76,10 +86,14 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
     updateOrientation();
     window.addEventListener('resize', updateOrientation);
     window.addEventListener('orientationchange', updateOrientation);
+    window.screen.orientation?.addEventListener('change', updateOrientation);
+    window.visualViewport?.addEventListener('resize', updateOrientation);
 
     return () => {
       window.removeEventListener('resize', updateOrientation);
       window.removeEventListener('orientationchange', updateOrientation);
+      window.screen.orientation?.removeEventListener('change', updateOrientation);
+      window.visualViewport?.removeEventListener('resize', updateOrientation);
     };
   }, []);
 
