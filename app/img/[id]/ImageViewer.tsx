@@ -30,6 +30,7 @@ interface PinchStart extends ZoomState {
 
 export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
   const [isPressed, setIsPressed] = useState(false);
+  const [isLandscapeMobile, setIsLandscapeMobile] = useState(false);
   const [zoom, setZoom] = useState<ZoomState>({ scale: 1, offsetX: 0, offsetY: 0 });
   const [isShaking, setIsShaking] = useState(false);
   const [shakeOffset, setShakeOffset] = useState({ x: 0, y: 0 });
@@ -39,12 +40,47 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
   const leftTouchTargetRef = useRef<HTMLDivElement>(null);
   const rightTouchTargetRef = useRef<HTMLDivElement>(null);
   const activeTouchPointers = useRef(new Map<number, TouchPoint>());
+  const isLandscapeMobileRef = useRef(false);
+  const requireFreshPressRef = useRef(false);
   const pinchStart = useRef<PinchStart | null>(null);
   const gestureMode = useRef<TouchGestureMode>(null);
   const shakeTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => () => {
     if (shakeTimeout.current) clearTimeout(shakeTimeout.current);
+  }, []);
+
+  useEffect(() => {
+    const orientationQuery = window.matchMedia('(orientation: landscape) and (pointer: coarse)');
+
+    const updateOrientation = () => {
+      const nextIsLandscapeMobile = orientationQuery.matches;
+      const wasLandscapeMobile = isLandscapeMobileRef.current;
+
+      isLandscapeMobileRef.current = nextIsLandscapeMobile;
+      setIsLandscapeMobile(nextIsLandscapeMobile);
+
+      if (nextIsLandscapeMobile && !wasLandscapeMobile) {
+        requireFreshPressRef.current = true;
+        setIsPressed(false);
+        pinchStart.current = null;
+        gestureMode.current = null;
+        if (shakeTimeout.current) clearTimeout(shakeTimeout.current);
+        shakeTimeout.current = null;
+        setIsShaking(false);
+      } else if (!nextIsLandscapeMobile && activeTouchPointers.current.size === 0) {
+        requireFreshPressRef.current = false;
+      }
+    };
+
+    updateOrientation();
+    window.addEventListener('resize', updateOrientation);
+    window.addEventListener('orientationchange', updateOrientation);
+
+    return () => {
+      window.removeEventListener('resize', updateOrientation);
+      window.removeEventListener('orientationchange', updateOrientation);
+    };
   }, []);
 
   const updateZoom = (nextZoom: ZoomState) => {
@@ -90,6 +126,14 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
     return zones.has('left') && zones.has('right');
   };
 
+  const refreshPressedState = () => {
+    setIsPressed(
+      !isLandscapeMobileRef.current &&
+      !requireFreshPressRef.current &&
+      hasRequiredTouchPair(),
+    );
+  };
+
   const startPinch = () => {
     const points = Array.from(activeTouchPointers.current.values()).slice(0, 2);
     if (points.length < 2) {
@@ -112,13 +156,18 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
   const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
     if (event.pointerType === 'touch') {
       event.currentTarget.setPointerCapture(event.pointerId);
+      if (isLandscapeMobileRef.current) {
+        requireFreshPressRef.current = true;
+        setIsPressed(false);
+        return;
+      }
       activeTouchPointers.current.set(event.pointerId, {
         x: event.clientX,
         y: event.clientY,
         zone: getTouchZone(event.clientX, event.clientY),
         lastMovedAt: 0,
       });
-      setIsPressed(hasRequiredTouchPair());
+      refreshPressedState();
       if (activeTouchPointers.current.size === 2) {
         gestureMode.current = null;
         startPinch();
@@ -138,7 +187,7 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
     const deltaY = event.clientY - touchPoint.y;
     const now = performance.now();
     activeTouchPointers.current.set(event.pointerId, { ...touchPoint, x: event.clientX, y: event.clientY, lastMovedAt: now });
-    setIsPressed(hasRequiredTouchPair());
+    refreshPressedState();
     const pointerEntries = Array.from(activeTouchPointers.current.entries());
     const points = pointerEntries.slice(0, 2).map(([, point]) => point);
     if (points.length < 2 || !pinchStart.current) return;
@@ -188,7 +237,8 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
   const handlePointerEnd = (event: PointerEvent<HTMLDivElement>) => {
     if (event.pointerType === 'touch') {
       activeTouchPointers.current.delete(event.pointerId);
-      setIsPressed(hasRequiredTouchPair());
+      if (activeTouchPointers.current.size === 0) requireFreshPressRef.current = false;
+      refreshPressedState();
       stopDirectionalShake();
       gestureMode.current = null;
       if (activeTouchPointers.current.size >= 2) startPinch();
@@ -202,6 +252,8 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
   const handlePointerLeave = (event: PointerEvent<HTMLDivElement>) => {
     if (event.pointerType === 'mouse') setIsPressed(false);
   };
+
+  const canRevealImage = isPressed && !isLandscapeMobile;
 
   return (
     <div 
@@ -267,7 +319,7 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
             objectFit: 'contain',
             display: 'block',
             pointerEvents: 'none',
-            filter: isPressed ? 'none' : 'blur(40px)',
+            filter: canRevealImage ? 'none' : 'blur(40px)',
             transition: 'filter 0.15s ease-in-out',
             transform: `translate3d(${zoom.offsetX}px, ${zoom.offsetY}px, 0) scale(${zoom.scale})`,
             transformOrigin: 'center center'
@@ -322,7 +374,7 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
             backgroundColor: 'rgba(0, 230, 118, 0.12)',
             boxShadow: '0 0 0 8px rgba(0, 230, 118, 0.08), 0 0 28px rgba(0, 230, 118, 0.24)',
             pointerEvents: 'none',
-            opacity: isPressed ? 0 : 1,
+            opacity: canRevealImage ? 0 : 1,
             transition: 'opacity 0.15s ease-in-out',
           }}
         />
@@ -341,12 +393,41 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
             backgroundColor: 'rgba(0, 230, 118, 0.12)',
             boxShadow: '0 0 0 8px rgba(0, 230, 118, 0.08), 0 0 28px rgba(0, 230, 118, 0.24)',
             pointerEvents: 'none',
-            opacity: isPressed ? 0 : 1,
+            opacity: canRevealImage ? 0 : 1,
             transition: 'opacity 0.15s ease-in-out',
           }}
         />
 
-        {!isPressed && (
+        {isLandscapeMobile ? (
+          <div
+            role="status"
+            style={{
+              position: 'fixed',
+              top: '50%',
+              left: '50%',
+              transform: 'translate(-50%, -50%)',
+              zIndex: 21,
+              width: 'min(82vw, 380px)',
+              boxSizing: 'border-box',
+              color: 'white',
+              backgroundColor: 'rgba(0, 0, 0, 0.78)',
+              padding: '16px 18px',
+              borderRadius: '18px',
+              fontFamily: 'sans-serif',
+              textAlign: 'center',
+              border: '1px solid rgba(255, 255, 255, 0.2)',
+              boxShadow: '0 4px 18px rgba(0, 0, 0, 0.5)',
+              pointerEvents: 'none',
+            }}
+          >
+            <div style={{ fontSize: '16px', fontWeight: 'bold' }}>
+              Volte para a posição vertical
+            </div>
+            <div style={{ marginTop: '8px', fontSize: '13px', lineHeight: 1.4, fontWeight: 'normal' }}>
+              A imagem foi bloqueada. Solte os dedos e pressione os dois círculos novamente.
+            </div>
+          </div>
+        ) : !canRevealImage && (
           <>
             <div
               role="status"
