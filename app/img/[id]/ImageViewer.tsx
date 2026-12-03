@@ -388,6 +388,7 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
             backgroundColor: 'rgba(0, 230, 118, 0.12)',
             boxShadow: '0 0 0 8px rgba(0, 230, 118, 0.08), 0 0 28px rgba(0, 230, 118, 0.24)',
             pointerEvents: 'none',
+            display: isLandscapeMobile ? 'none' : 'block',
             opacity: canRevealImage ? 0 : 1,
             transition: 'opacity 0.15s ease-in-out',
           }}
@@ -407,6 +408,7 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
             backgroundColor: 'rgba(0, 230, 118, 0.12)',
             boxShadow: '0 0 0 8px rgba(0, 230, 118, 0.08), 0 0 28px rgba(0, 230, 118, 0.24)',
             pointerEvents: 'none',
+            display: isLandscapeMobile ? 'none' : 'block',
             opacity: canRevealImage ? 0 : 1,
             transition: 'opacity 0.15s ease-in-out',
           }}
@@ -417,28 +419,26 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
             role="status"
             style={{
               position: 'fixed',
-              top: '50%',
-              left: '50%',
-              transform: 'translate(-50%, -50%)',
-              zIndex: 21,
-              width: 'min(82vw, 380px)',
+              inset: 0,
+              zIndex: 30,
+              display: 'grid',
+              placeItems: 'center',
+              padding: '24px',
               boxSizing: 'border-box',
               color: 'white',
-              backgroundColor: 'rgba(0, 0, 0, 0.78)',
-              padding: '16px 18px',
-              borderRadius: '18px',
+              backgroundColor: '#000',
               fontFamily: 'sans-serif',
               textAlign: 'center',
-              border: '1px solid rgba(255, 255, 255, 0.2)',
-              boxShadow: '0 4px 18px rgba(0, 0, 0, 0.5)',
-              pointerEvents: 'none',
+              pointerEvents: 'auto',
             }}
           >
-            <div style={{ fontSize: '16px', fontWeight: 'bold' }}>
-              Volte para a posição vertical
-            </div>
-            <div style={{ marginTop: '8px', fontSize: '13px', lineHeight: 1.4, fontWeight: 'normal' }}>
-              A imagem foi bloqueada. Solte os dedos e pressione os dois círculos novamente.
+            <div style={{ width: 'min(82vw, 380px)' }}>
+              <div style={{ fontSize: '18px', fontWeight: 'bold' }}>
+                Volte para a posição vertical
+              </div>
+              <div style={{ marginTop: '10px', fontSize: '14px', lineHeight: 1.5 }}>
+                A visualização foi bloqueada. Volte para a vertical, solte os dedos e pressione os dois círculos novamente.
+              </div>
             </div>
           </div>
         ) : !canRevealImage && (
