@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState, type PointerEvent } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 
 interface ImageViewerProps {
   imageUrl: string;
@@ -11,7 +11,10 @@ interface TouchPoint {
   x: number;
   y: number;
   zone: 'left' | 'right' | null;
+  lastMovedAt: number;
 }
+
+type TouchGestureMode = 'direction' | 'zoom' | null;
 
 interface ZoomState {
   scale: number;
@@ -28,6 +31,8 @@ interface PinchStart extends ZoomState {
 export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
   const [isPressed, setIsPressed] = useState(false);
   const [zoom, setZoom] = useState<ZoomState>({ scale: 1, offsetX: 0, offsetY: 0 });
+  const [isShaking, setIsShaking] = useState(false);
+  const [shakeOffset, setShakeOffset] = useState({ x: 0, y: 0 });
   const zoomRef = useRef(zoom);
   const imageRef = useRef<HTMLImageElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -35,10 +40,36 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
   const rightTouchTargetRef = useRef<HTMLDivElement>(null);
   const activeTouchPointers = useRef(new Map<number, TouchPoint>());
   const pinchStart = useRef<PinchStart | null>(null);
+  const gestureMode = useRef<TouchGestureMode>(null);
+  const shakeTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => () => {
+    if (shakeTimeout.current) clearTimeout(shakeTimeout.current);
+  }, []);
 
   const updateZoom = (nextZoom: ZoomState) => {
     zoomRef.current = nextZoom;
     setZoom(nextZoom);
+  };
+
+  const stopDirectionalShake = () => {
+    if (shakeTimeout.current) clearTimeout(shakeTimeout.current);
+    shakeTimeout.current = null;
+    setIsShaking(false);
+  };
+
+  const triggerDirectionalShake = (deltaX: number, deltaY: number) => {
+    const movement = Math.hypot(deltaX, deltaY);
+    if (movement < 0.75) return;
+
+    const amplitude = Math.min(7, Math.max(3, movement * 0.5));
+    setShakeOffset({ x: (deltaX / movement) * amplitude, y: (deltaY / movement) * amplitude });
+    setIsShaking(true);
+    if (shakeTimeout.current) clearTimeout(shakeTimeout.current);
+    shakeTimeout.current = setTimeout(() => {
+      setIsShaking(false);
+      shakeTimeout.current = null;
+    }, 120);
   };
 
   const getTouchZone = (x: number, y: number): TouchPoint['zone'] => {
@@ -85,9 +116,13 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
         x: event.clientX,
         y: event.clientY,
         zone: getTouchZone(event.clientX, event.clientY),
+        lastMovedAt: 0,
       });
       setIsPressed(hasRequiredTouchPair());
-      if (activeTouchPointers.current.size === 2) startPinch();
+      if (activeTouchPointers.current.size === 2) {
+        gestureMode.current = null;
+        startPinch();
+      }
       return;
     }
 
@@ -99,12 +134,36 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
 
     const touchPoint = activeTouchPointers.current.get(event.pointerId);
     if (!touchPoint) return;
-    activeTouchPointers.current.set(event.pointerId, { ...touchPoint, x: event.clientX, y: event.clientY });
+    const deltaX = event.clientX - touchPoint.x;
+    const deltaY = event.clientY - touchPoint.y;
+    const now = performance.now();
+    activeTouchPointers.current.set(event.pointerId, { ...touchPoint, x: event.clientX, y: event.clientY, lastMovedAt: now });
     setIsPressed(hasRequiredTouchPair());
-    const points = Array.from(activeTouchPointers.current.values()).slice(0, 2);
-    const pinch = pinchStart.current;
-    if (points.length < 2 || !pinch) return;
+    const pointerEntries = Array.from(activeTouchPointers.current.entries());
+    const points = pointerEntries.slice(0, 2).map(([, point]) => point);
+    if (points.length < 2 || !pinchStart.current) return;
 
+    const otherPoint = pointerEntries.find(([pointerId]) => pointerId !== event.pointerId)?.[1];
+    const otherFingerMoving = Boolean(otherPoint?.lastMovedAt && now - otherPoint.lastMovedAt <= 140);
+    const isDirectionalMove = touchPoint.zone === 'left' && !otherFingerMoving;
+
+    if (isDirectionalMove) {
+      gestureMode.current = 'direction';
+      triggerDirectionalShake(deltaX, deltaY);
+      startPinch();
+      return;
+    }
+
+    stopDirectionalShake();
+    if (gestureMode.current === 'direction') {
+      gestureMode.current = 'zoom';
+      startPinch();
+      return;
+    }
+    gestureMode.current = 'zoom';
+
+    const pinch = pinchStart.current;
+    if (!pinch) return;
     const [first, second] = points;
     const distance = Math.max(1, Math.hypot(second.x - first.x, second.y - first.y));
     const nextScale = Math.max(1, Math.min(4, pinch.scale * (distance / pinch.distance)));
@@ -130,6 +189,8 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
     if (event.pointerType === 'touch') {
       activeTouchPointers.current.delete(event.pointerId);
       setIsPressed(hasRequiredTouchPair());
+      stopDirectionalShake();
+      gestureMode.current = null;
       if (activeTouchPointers.current.size >= 2) startPinch();
       else pinchStart.current = null;
       return;
@@ -169,7 +230,33 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
       onPointerLeave={handlePointerLeave}
       onContextMenu={(e) => e.preventDefault()}
     >
+      <style>{`
+        @keyframes vip-image-directional-shake {
+          0%, 100% { transform: translate3d(0, 0, 0); }
+          25% { transform: translate3d(var(--shake-x), var(--shake-y), 0); }
+          50% { transform: translate3d(0, 0, 0); }
+          75% { transform: translate3d(var(--shake-x-reverse), var(--shake-y-reverse), 0); }
+        }
+        .vip-image-directional-shake {
+          animation: vip-image-directional-shake 90ms linear infinite;
+          will-change: transform;
+        }
+      `}</style>
       <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', maxWidth: '100%', maxHeight: '100%' }}>
+        <div
+          className={isShaking ? 'vip-image-directional-shake' : undefined}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            maxWidth: '100%',
+            maxHeight: '100%',
+            '--shake-x': `${shakeOffset.x}px`,
+            '--shake-y': `${shakeOffset.y}px`,
+            '--shake-x-reverse': `${-shakeOffset.x}px`,
+            '--shake-y-reverse': `${-shakeOffset.y}px`,
+          } as CSSProperties}
+        >
         <img 
           ref={imageRef}
           src={imageUrl} 
@@ -186,6 +273,7 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
             transformOrigin: 'center center'
           }}
         />
+        </div>
         
         {/* Marca d'água de texto permanente */}
         <div style={{
@@ -285,7 +373,7 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
                 Mantenha os dois dedos pressionados ao mesmo tempo
               </div>
               <div style={{ marginTop: '8px', fontSize: '13px', lineHeight: 1.4, fontWeight: 'normal' }}>
-                No celular, coloque um dedo em cada círculo na base da tela.
+                No celular, coloque um dedo em cada círculo. Mova o esquerdo para tremer; a pinça controla o zoom.
               </div>
               <div style={{ marginTop: '6px', fontSize: '12px', opacity: 0.8, fontWeight: 'normal' }}>
                 No computador, clique e segure para ver.
