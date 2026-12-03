@@ -10,6 +10,7 @@ interface ImageViewerProps {
 interface TouchPoint {
   x: number;
   y: number;
+  zone: 'left' | 'right' | null;
 }
 
 interface ZoomState {
@@ -30,6 +31,8 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
   const zoomRef = useRef(zoom);
   const imageRef = useRef<HTMLImageElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const leftTouchTargetRef = useRef<HTMLDivElement>(null);
+  const rightTouchTargetRef = useRef<HTMLDivElement>(null);
   const activeTouchPointers = useRef(new Map<number, TouchPoint>());
   const pinchStart = useRef<PinchStart | null>(null);
 
@@ -38,21 +41,22 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
     setZoom(nextZoom);
   };
 
+  const getTouchZone = (x: number, y: number): TouchPoint['zone'] => {
+    const isInsideCircle = (target: HTMLDivElement | null) => {
+      if (!target) return false;
+      const bounds = target.getBoundingClientRect();
+      const radius = Math.min(bounds.width, bounds.height) / 2;
+      return Math.hypot(x - (bounds.left + bounds.width / 2), y - (bounds.top + bounds.height / 2)) <= radius;
+    };
+
+    if (isInsideCircle(leftTouchTargetRef.current)) return 'left';
+    if (isInsideCircle(rightTouchTargetRef.current)) return 'right';
+    return null;
+  };
+
   const hasRequiredTouchPair = () => {
-    const bounds = containerRef.current?.getBoundingClientRect();
-    if (!bounds || activeTouchPointers.current.size < 2) return false;
-
-    let hasUpperRightTouch = false;
-    let hasLowerLeftTouch = false;
-
-    for (const point of activeTouchPointers.current.values()) {
-      const x = (point.x - bounds.left) / bounds.width;
-      const y = (point.y - bounds.top) / bounds.height;
-      if (x >= 0.5 && y < 0.5) hasUpperRightTouch = true;
-      if (x < 0.5 && y >= 0.5) hasLowerLeftTouch = true;
-    }
-
-    return hasUpperRightTouch && hasLowerLeftTouch;
+    const zones = new Set(Array.from(activeTouchPointers.current.values(), (point) => point.zone));
+    return zones.has('left') && zones.has('right');
   };
 
   const startPinch = () => {
@@ -77,7 +81,11 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
   const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
     if (event.pointerType === 'touch') {
       event.currentTarget.setPointerCapture(event.pointerId);
-      activeTouchPointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      activeTouchPointers.current.set(event.pointerId, {
+        x: event.clientX,
+        y: event.clientY,
+        zone: getTouchZone(event.clientX, event.clientY),
+      });
       setIsPressed(hasRequiredTouchPair());
       if (activeTouchPointers.current.size === 2) startPinch();
       return;
@@ -89,7 +97,9 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
   const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
     if (event.pointerType !== 'touch' || !activeTouchPointers.current.has(event.pointerId)) return;
 
-    activeTouchPointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    const touchPoint = activeTouchPointers.current.get(event.pointerId);
+    if (!touchPoint) return;
+    activeTouchPointers.current.set(event.pointerId, { ...touchPoint, x: event.clientX, y: event.clientY });
     setIsPressed(hasRequiredTouchPair());
     const points = Array.from(activeTouchPointers.current.values()).slice(0, 2);
     const pinch = pinchStart.current;
@@ -209,40 +219,47 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
           ))}
         </div>
         
+        <div
+          ref={leftTouchTargetRef}
+          aria-hidden="true"
+          style={{
+            position: 'fixed',
+            bottom: '8%',
+            left: '8%',
+            zIndex: 20,
+            width: 'clamp(64px, 18vw, 84px)',
+            aspectRatio: '1',
+            borderRadius: '50%',
+            border: '3px solid #00e676',
+            backgroundColor: 'rgba(0, 230, 118, 0.12)',
+            boxShadow: '0 0 0 8px rgba(0, 230, 118, 0.08), 0 0 28px rgba(0, 230, 118, 0.24)',
+            pointerEvents: 'none',
+            opacity: isPressed ? 0 : 1,
+            transition: 'opacity 0.15s ease-in-out',
+          }}
+        />
+        <div
+          ref={rightTouchTargetRef}
+          aria-hidden="true"
+          style={{
+            position: 'fixed',
+            bottom: '8%',
+            right: '8%',
+            zIndex: 20,
+            width: 'clamp(64px, 18vw, 84px)',
+            aspectRatio: '1',
+            borderRadius: '50%',
+            border: '3px solid #00e676',
+            backgroundColor: 'rgba(0, 230, 118, 0.12)',
+            boxShadow: '0 0 0 8px rgba(0, 230, 118, 0.08), 0 0 28px rgba(0, 230, 118, 0.24)',
+            pointerEvents: 'none',
+            opacity: isPressed ? 0 : 1,
+            transition: 'opacity 0.15s ease-in-out',
+          }}
+        />
+
         {!isPressed && (
           <>
-            <div
-              aria-hidden="true"
-              style={{
-                position: 'fixed',
-                top: '8%',
-                right: '8%',
-                zIndex: 20,
-                width: 'clamp(64px, 18vw, 84px)',
-                aspectRatio: '1',
-                borderRadius: '50%',
-                border: '3px solid #00e676',
-                backgroundColor: 'rgba(0, 230, 118, 0.12)',
-                boxShadow: '0 0 0 8px rgba(0, 230, 118, 0.08), 0 0 28px rgba(0, 230, 118, 0.24)',
-                pointerEvents: 'none',
-              }}
-            />
-            <div
-              aria-hidden="true"
-              style={{
-                position: 'fixed',
-                bottom: '8%',
-                left: '8%',
-                zIndex: 20,
-                width: 'clamp(64px, 18vw, 84px)',
-                aspectRatio: '1',
-                borderRadius: '50%',
-                border: '3px solid #00e676',
-                backgroundColor: 'rgba(0, 230, 118, 0.12)',
-                boxShadow: '0 0 0 8px rgba(0, 230, 118, 0.08), 0 0 28px rgba(0, 230, 118, 0.24)',
-                pointerEvents: 'none',
-              }}
-            />
             <div
               role="status"
               style={{
@@ -268,7 +285,7 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
                 Mantenha os dois dedos pressionados ao mesmo tempo
               </div>
               <div style={{ marginTop: '8px', fontSize: '13px', lineHeight: 1.4, fontWeight: 'normal' }}>
-                Um dedo em qualquer ponto do alto à direita e outro no baixo à esquerda.
+                No celular, coloque um dedo em cada círculo na base da tela.
               </div>
               <div style={{ marginTop: '6px', fontSize: '12px', opacity: 0.8, fontWeight: 'normal' }}>
                 No computador, clique e segure para ver.
