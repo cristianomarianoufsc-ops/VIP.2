@@ -29,12 +29,30 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
   const [zoom, setZoom] = useState<ZoomState>({ scale: 1, offsetX: 0, offsetY: 0 });
   const zoomRef = useRef(zoom);
   const imageRef = useRef<HTMLImageElement>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
   const activeTouchPointers = useRef(new Map<number, TouchPoint>());
   const pinchStart = useRef<PinchStart | null>(null);
 
   const updateZoom = (nextZoom: ZoomState) => {
     zoomRef.current = nextZoom;
     setZoom(nextZoom);
+  };
+
+  const hasRequiredTouchPair = () => {
+    const bounds = containerRef.current?.getBoundingClientRect();
+    if (!bounds || activeTouchPointers.current.size < 2) return false;
+
+    let hasUpperRightTouch = false;
+    let hasLowerLeftTouch = false;
+
+    for (const point of activeTouchPointers.current.values()) {
+      const x = (point.x - bounds.left) / bounds.width;
+      const y = (point.y - bounds.top) / bounds.height;
+      if (x >= 0.5 && y < 0.5) hasUpperRightTouch = true;
+      if (x < 0.5 && y >= 0.5) hasLowerLeftTouch = true;
+    }
+
+    return hasUpperRightTouch && hasLowerLeftTouch;
   };
 
   const startPinch = () => {
@@ -60,7 +78,7 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
     if (event.pointerType === 'touch') {
       event.currentTarget.setPointerCapture(event.pointerId);
       activeTouchPointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
-      setIsPressed(activeTouchPointers.current.size >= 2);
+      setIsPressed(hasRequiredTouchPair());
       if (activeTouchPointers.current.size === 2) startPinch();
       return;
     }
@@ -72,6 +90,7 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
     if (event.pointerType !== 'touch' || !activeTouchPointers.current.has(event.pointerId)) return;
 
     activeTouchPointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    setIsPressed(hasRequiredTouchPair());
     const points = Array.from(activeTouchPointers.current.values()).slice(0, 2);
     const pinch = pinchStart.current;
     if (points.length < 2 || !pinch) return;
@@ -100,7 +119,7 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
   const handlePointerEnd = (event: PointerEvent<HTMLDivElement>) => {
     if (event.pointerType === 'touch') {
       activeTouchPointers.current.delete(event.pointerId);
-      setIsPressed(activeTouchPointers.current.size >= 2);
+      setIsPressed(hasRequiredTouchPair());
       if (activeTouchPointers.current.size >= 2) startPinch();
       else pinchStart.current = null;
       return;
@@ -115,6 +134,7 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
 
   return (
     <div 
+      ref={containerRef}
       style={{ 
         backgroundColor: 'black', 
         margin: 0, 
@@ -190,23 +210,71 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
         </div>
         
         {!isPressed && (
-          <div style={{
-            position: 'absolute',
-            zIndex: 15,
-            color: 'white',
-            backgroundColor: 'rgba(0,0,0,0.6)',
-            padding: '12px 24px',
-            borderRadius: '30px',
-            fontFamily: 'sans-serif',
-            fontSize: '16px',
-            fontWeight: 'bold',
-            pointerEvents: 'none',
-            textAlign: 'center',
-            border: '1px solid rgba(255,255,255,0.2)',
-            boxShadow: '0 4px 15px rgba(0,0,0,0.5)'
-          }}>
-            Segure para ver · 2 dedos no celular
-          </div>
+          <>
+            <div
+              aria-hidden="true"
+              style={{
+                position: 'fixed',
+                top: '8%',
+                right: '8%',
+                zIndex: 20,
+                width: 'clamp(64px, 18vw, 84px)',
+                aspectRatio: '1',
+                borderRadius: '50%',
+                border: '3px solid #00e676',
+                backgroundColor: 'rgba(0, 230, 118, 0.12)',
+                boxShadow: '0 0 0 8px rgba(0, 230, 118, 0.08), 0 0 28px rgba(0, 230, 118, 0.24)',
+                pointerEvents: 'none',
+              }}
+            />
+            <div
+              aria-hidden="true"
+              style={{
+                position: 'fixed',
+                bottom: '8%',
+                left: '8%',
+                zIndex: 20,
+                width: 'clamp(64px, 18vw, 84px)',
+                aspectRatio: '1',
+                borderRadius: '50%',
+                border: '3px solid #00e676',
+                backgroundColor: 'rgba(0, 230, 118, 0.12)',
+                boxShadow: '0 0 0 8px rgba(0, 230, 118, 0.08), 0 0 28px rgba(0, 230, 118, 0.24)',
+                pointerEvents: 'none',
+              }}
+            />
+            <div
+              role="status"
+              style={{
+                position: 'fixed',
+                top: '50%',
+                left: '50%',
+                transform: 'translate(-50%, -50%)',
+                zIndex: 21,
+                width: 'min(82vw, 380px)',
+                boxSizing: 'border-box',
+                color: 'white',
+                backgroundColor: 'rgba(0, 0, 0, 0.68)',
+                padding: '14px 18px',
+                borderRadius: '18px',
+                fontFamily: 'sans-serif',
+                textAlign: 'center',
+                border: '1px solid rgba(255, 255, 255, 0.2)',
+                boxShadow: '0 4px 18px rgba(0, 0, 0, 0.5)',
+                pointerEvents: 'none',
+              }}
+            >
+              <div style={{ fontSize: '16px', fontWeight: 'bold' }}>
+                Mantenha os dois dedos pressionados ao mesmo tempo
+              </div>
+              <div style={{ marginTop: '8px', fontSize: '13px', lineHeight: 1.4, fontWeight: 'normal' }}>
+                Um dedo em qualquer ponto do alto à direita e outro no baixo à esquerda.
+              </div>
+              <div style={{ marginTop: '6px', fontSize: '12px', opacity: 0.8, fontWeight: 'normal' }}>
+                No computador, clique e segure para ver.
+              </div>
+            </div>
+          </>
         )}
       </div>
     </div>
