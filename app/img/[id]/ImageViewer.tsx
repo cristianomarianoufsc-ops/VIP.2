@@ -395,7 +395,8 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
     const deltaX = event.clientX - touchPoint.x;
     const deltaY = event.clientY - touchPoint.y;
     const now = performance.now();
-    activeTouchPointers.current.set(event.pointerId, { ...touchPoint, x: event.clientX, y: event.clientY, lastMovedAt: now });
+    const zone = getTouchZone(event.clientX, event.clientY);
+    activeTouchPointers.current.set(event.pointerId, { ...touchPoint, x: event.clientX, y: event.clientY, zone, lastMovedAt: now });
     refreshPressedState();
     const pointerEntries = Array.from(activeTouchPointers.current.entries());
     const points = pointerEntries.slice(0, 2).map(([, point]) => point);
@@ -534,7 +535,7 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
             display: 'block',
             pointerEvents: 'none',
             filter: canRevealImage ? 'none' : 'blur(40px)',
-            transition: 'filter 0.15s ease-in-out',
+            transition: canRevealImage ? 'filter 0.15s ease-in-out' : 'none',
             transform: `translate3d(${zoom.offsetX}px, ${zoom.offsetY}px, 0) scale(${zoom.scale})`,
             transformOrigin: 'center center'
           }}
