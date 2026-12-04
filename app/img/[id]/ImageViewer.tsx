@@ -63,8 +63,6 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
   const [isDesktopBrowser, setIsDesktopBrowser] = useState(true);
   const [isLandscapeMobile, setIsLandscapeMobile] = useState(false);
   const [flatOrientation, setFlatOrientation] = useState<FlatOrientation | null>(null);
-  const [orientationSensorBlocked, setOrientationSensorBlocked] = useState(false);
-  const [orientationSensorPending, setOrientationSensorPending] = useState(false);
   const [zoom, setZoom] = useState<ZoomState>({ scale: 1, offsetX: 0, offsetY: 0 });
   const [isShaking, setIsShaking] = useState(false);
   const [shakeOffset, setShakeOffset] = useState({ x: 0, y: 0 });
@@ -83,8 +81,6 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
   const flatExitTimeoutRef = useRef<number | null>(null);
   const orientationSensorStartedRef = useRef(false);
   const orientationSensorAttachedRef = useRef(false);
-  const orientationSensorReadyRef = useRef(false);
-  const orientationSensorTimeoutRef = useRef<number | null>(null);
   const orientationPollingRef = useRef<number | null>(null);
   const pinchStart = useRef<PinchStart | null>(null);
   const gestureMode = useRef<TouchGestureMode>(null);
@@ -145,16 +141,6 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
       ? event.alpha
       : null;
 
-    if (!orientationSensorReadyRef.current) {
-      orientationSensorReadyRef.current = true;
-      setOrientationSensorPending(false);
-      setOrientationSensorBlocked(false);
-      if (orientationSensorTimeoutRef.current !== null) {
-        window.clearTimeout(orientationSensorTimeoutRef.current);
-        orientationSensorTimeoutRef.current = null;
-      }
-    }
-
     const beta = Math.abs(event.beta);
     const gamma = Math.abs(event.gamma);
     const previous = physicalLandscapeRef.current;
@@ -208,36 +194,18 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
     }).DeviceOrientationEvent;
     if (!orientationEvent) return;
 
-    setOrientationSensorPending(true);
-    orientationSensorReadyRef.current = false;
     const attachOrientationListener = () => {
       if (orientationSensorAttachedRef.current) return;
       window.addEventListener('deviceorientation', handleDeviceOrientation, true);
       orientationSensorAttachedRef.current = true;
-      orientationSensorTimeoutRef.current = window.setTimeout(() => {
-        orientationSensorTimeoutRef.current = null;
-        if (!orientationSensorReadyRef.current) {
-          setOrientationSensorPending(false);
-          setOrientationSensorBlocked(true);
-        }
-      }, 2500);
     };
 
     if (typeof orientationEvent.requestPermission === 'function') {
       void orientationEvent.requestPermission()
         .then((permission) => {
-          if (permission === 'granted') {
-            setOrientationSensorBlocked(false);
-            attachOrientationListener();
-          } else {
-            setOrientationSensorPending(false);
-            setOrientationSensorBlocked(true);
-          }
+          if (permission === 'granted') attachOrientationListener();
         })
-        .catch(() => {
-          setOrientationSensorPending(false);
-          setOrientationSensorBlocked(true);
-        });
+        .catch(() => undefined);
       return;
     }
 
@@ -297,10 +265,6 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
       if (orientationSensorAttachedRef.current) {
         window.removeEventListener('deviceorientation', handleDeviceOrientation, true);
         orientationSensorAttachedRef.current = false;
-      }
-      if (orientationSensorTimeoutRef.current !== null) {
-        window.clearTimeout(orientationSensorTimeoutRef.current);
-        orientationSensorTimeoutRef.current = null;
       }
       if (flatExitTimeoutRef.current !== null) {
         window.clearTimeout(flatExitTimeoutRef.current);
@@ -489,7 +453,7 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
   };
 
   const flatPositionBlocked = flatOrientation === 'landscape' || flatOrientation === 'unknown';
-  const canRevealImage = isPressed && !isDesktopBrowser && !isLandscapeMobile && !flatPositionBlocked && !orientationSensorBlocked && !orientationSensorPending;
+  const canRevealImage = isPressed && !isDesktopBrowser && !isLandscapeMobile && !flatPositionBlocked;
 
   return (
     <div 
@@ -644,32 +608,6 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
           }}
         />
 
-        {orientationSensorBlocked && (
-          <div
-            role="status"
-            style={{
-              position: 'fixed',
-              top: '16px',
-              left: '50%',
-              transform: 'translateX(-50%)',
-              zIndex: 31,
-              width: 'min(90vw, 420px)',
-              boxSizing: 'border-box',
-              padding: '11px 14px',
-              borderRadius: '12px',
-              color: 'white',
-              backgroundColor: 'rgba(0, 0, 0, 0.8)',
-              fontFamily: 'sans-serif',
-              fontSize: '13px',
-              lineHeight: 1.45,
-              textAlign: 'center',
-              pointerEvents: 'none',
-            }}
-          >
-            O navegador bloqueou o acesso à orientação. Permita Movimento e Orientação nas configurações do site e recarregue.
-          </div>
-        )}
-
         {!canRevealImage && (
           <>
             <div
@@ -694,10 +632,10 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
               }}
             >
               <div style={{ fontSize: '16px', fontWeight: 'bold' }}>
-                {isDesktopBrowser ? 'Imagem protegida no modo para computador' : orientationSensorPending ? 'Ativando a detecção da orientação' : flatOrientation === 'unknown' ? 'Levante o celular em retrato para calibrar' : flatOrientation === 'landscape' || isLandscapeMobile ? 'Imagem protegida fora do alinhamento de retrato' : 'Mantenha os dois dedos pressionados ao mesmo tempo'}
+                {isDesktopBrowser ? 'Imagem protegida no modo para computador' : flatOrientation === 'unknown' ? 'Levante o celular em retrato para calibrar' : flatOrientation === 'landscape' || isLandscapeMobile ? 'Imagem protegida fora do alinhamento de retrato' : 'Mantenha os dois dedos pressionados ao mesmo tempo'}
               </div>
               <div style={{ marginTop: '8px', fontSize: '13px', lineHeight: 1.4, fontWeight: 'normal' }}>
-                {isDesktopBrowser ? 'Abra o VIP em um navegador móvel com o modo para computador desativado.' : orientationSensorPending ? 'Se o navegador pedir acesso a Movimento e Orientação, permita.' : flatOrientation === 'unknown' ? 'Depois de calibrar, você poderá apoiar o celular em retrato. Em paisagem, a imagem fica protegida.' : flatOrientation === 'landscape' || isLandscapeMobile ? 'Mantenha o celular alinhado em retrato. Inclinar de plano até erguido é permitido; virar para o lado não.' : 'No celular, coloque um dedo em cada círculo. Mova o esquerdo para tremer; a pinça controla o zoom.'}
+                {isDesktopBrowser ? 'Abra o VIP em um navegador móvel com o modo para computador desativado.' : flatOrientation === 'unknown' ? 'Depois de calibrar, você poderá apoiar o celular em retrato. Em paisagem, a imagem fica protegida.' : flatOrientation === 'landscape' || isLandscapeMobile ? 'Mantenha o celular alinhado em retrato. Inclinar de plano até erguido é permitido; virar para o lado não.' : 'No celular, coloque um dedo em cada círculo. Mova o esquerdo para tremer; a pinça controla o zoom.'}
               </div>
             </div>
           </>
