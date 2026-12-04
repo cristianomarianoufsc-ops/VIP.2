@@ -529,7 +529,7 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
           aria-hidden="true"
           style={{
             position: 'fixed',
-            bottom: '8%',
+            top: '8%',
             left: '8%',
             zIndex: 20,
             width: 'clamp(64px, 18vw, 84px)',
