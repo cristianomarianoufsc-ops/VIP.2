@@ -363,6 +363,7 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
   const lockOnHighTouchPressure = (event: PointerEvent<HTMLDivElement>) => {
     if (
       event.pointerType === 'touch' &&
+      getTouchZone(event.clientX, event.clientY) !== null &&
       Number.isFinite(event.pressure) &&
       event.pressure >= TOUCH_PRESSURE_LOCK_THRESHOLD
     ) {
