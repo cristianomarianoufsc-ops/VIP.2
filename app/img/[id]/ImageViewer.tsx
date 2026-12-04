@@ -316,14 +316,15 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
     if (event.pointerType === 'touch') {
       event.currentTarget.setPointerCapture(event.pointerId);
       hasTouchPointerRef.current = true;
-      enableDeviceOrientation();
-      updateOrientation();
+      const zone = getTouchZone(event.clientX, event.clientY);
       activeTouchPointers.current.set(event.pointerId, {
         x: event.clientX,
         y: event.clientY,
-        zone: getTouchZone(event.clientX, event.clientY),
+        zone,
         lastMovedAt: 0,
       });
+      if (zone) enableDeviceOrientation();
+      updateOrientation();
       startOrientationPolling();
       refreshPressedState();
       if (activeTouchPointers.current.size === 2) {
