@@ -31,6 +31,8 @@ interface PinchStart extends ZoomState {
 export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
   const [isPressed, setIsPressed] = useState(false);
   const [isLandscapeMobile, setIsLandscapeMobile] = useState(false);
+  const [orientationSensorBlocked, setOrientationSensorBlocked] = useState(false);
+  const [orientationSensorPending, setOrientationSensorPending] = useState(false);
   const [zoom, setZoom] = useState<ZoomState>({ scale: 1, offsetX: 0, offsetY: 0 });
   const [isShaking, setIsShaking] = useState(false);
   const [shakeOffset, setShakeOffset] = useState({ x: 0, y: 0 });
@@ -42,6 +44,11 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
   const activeTouchPointers = useRef(new Map<number, TouchPoint>());
   const isLandscapeMobileRef = useRef(false);
   const hasTouchPointerRef = useRef(false);
+  const physicalLandscapeRef = useRef<boolean | null>(null);
+  const orientationSensorStartedRef = useRef(false);
+  const orientationSensorAttachedRef = useRef(false);
+  const orientationSensorReadyRef = useRef(false);
+  const orientationSensorTimeoutRef = useRef<number | null>(null);
   const orientationPollingRef = useRef<number | null>(null);
   const pinchStart = useRef<PinchStart | null>(null);
   const gestureMode = useRef<TouchGestureMode>(null);
@@ -63,23 +70,118 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
       'ontouchstart' in window ||
       coarsePointerQuery.matches;
     const screenIsLandscape =
+      landscapeQuery.matches ||
+      window.innerWidth > window.innerHeight ||
+      Boolean(visualViewport && visualViewport.width > visualViewport.height) ||
       Boolean(screenOrientation?.type.startsWith('landscape')) ||
       screenOrientation?.angle === 90 ||
       screenOrientation?.angle === 270 ||
       (typeof legacyOrientation === 'number' && Math.abs(legacyOrientation) === 90) ||
       window.screen.width > window.screen.height;
+    const orientationIsKnownFromDevice = physicalLandscapeRef.current !== null;
     const nextIsLandscapeMobile =
       hasTouchInput &&
-      (landscapeQuery.matches ||
-        window.innerWidth > window.innerHeight ||
-        Boolean(visualViewport && visualViewport.width > visualViewport.height) ||
-        screenIsLandscape);
+      (orientationIsKnownFromDevice
+        ? physicalLandscapeRef.current === true
+        : screenIsLandscape);
 
     if (nextIsLandscapeMobile !== isLandscapeMobileRef.current) {
       isLandscapeMobileRef.current = nextIsLandscapeMobile;
       setIsLandscapeMobile(nextIsLandscapeMobile);
     }
   }, []);
+
+  const handleDeviceOrientation = useCallback((event: DeviceOrientationEvent) => {
+    if (typeof event.beta !== 'number' || typeof event.gamma !== 'number') return;
+
+    if (!orientationSensorReadyRef.current) {
+      orientationSensorReadyRef.current = true;
+      setOrientationSensorPending(false);
+      setOrientationSensorBlocked(false);
+      if (orientationSensorTimeoutRef.current !== null) {
+        window.clearTimeout(orientationSensorTimeoutRef.current);
+        orientationSensorTimeoutRef.current = null;
+      }
+    }
+
+    const beta = Math.abs(event.beta);
+    const gamma = Math.abs(event.gamma);
+    const previous = physicalLandscapeRef.current;
+
+    // A flat phone has no reliable portrait/landscape roll angle; fall back to screen signals.
+    if (beta < 25 && gamma < 25) {
+      if (previous !== null) {
+        physicalLandscapeRef.current = null;
+        updateOrientation();
+      }
+      return;
+    }
+
+    let next: boolean;
+    if (previous === true) {
+      next = gamma >= 35;
+    } else if (previous === false) {
+      next = gamma >= 55;
+    } else if (gamma >= 55) {
+      next = true;
+    } else if (gamma <= 35 || beta >= 55) {
+      next = false;
+    } else {
+      return;
+    }
+
+    if (next !== previous) {
+      physicalLandscapeRef.current = next;
+      updateOrientation();
+    }
+  }, [updateOrientation]);
+
+  const enableDeviceOrientation = useCallback(() => {
+    if (orientationSensorStartedRef.current) return;
+    orientationSensorStartedRef.current = true;
+
+    const orientationEvent = (window as Window & {
+      DeviceOrientationEvent?: {
+        requestPermission?: () => Promise<'granted' | 'denied'>;
+      };
+    }).DeviceOrientationEvent;
+    if (!orientationEvent) return;
+
+    setOrientationSensorPending(true);
+    orientationSensorReadyRef.current = false;
+    const attachOrientationListener = () => {
+      if (orientationSensorAttachedRef.current) return;
+      window.addEventListener('deviceorientation', handleDeviceOrientation, true);
+      orientationSensorAttachedRef.current = true;
+      orientationSensorTimeoutRef.current = window.setTimeout(() => {
+        orientationSensorTimeoutRef.current = null;
+        if (!orientationSensorReadyRef.current) {
+          setOrientationSensorPending(false);
+          setOrientationSensorBlocked(true);
+        }
+      }, 2500);
+    };
+
+    if (typeof orientationEvent.requestPermission === 'function') {
+      void orientationEvent.requestPermission()
+        .then((permission) => {
+          if (permission === 'granted') {
+            setOrientationSensorBlocked(false);
+            attachOrientationListener();
+          } else {
+            setOrientationSensorPending(false);
+            setOrientationSensorBlocked(true);
+          }
+        })
+        .catch(() => {
+          setOrientationSensorPending(false);
+          setOrientationSensorBlocked(true);
+        });
+      return;
+    }
+
+    attachOrientationListener();
+  }, [handleDeviceOrientation]);
 
   const startOrientationPolling = useCallback(() => {
     if (orientationPollingRef.current !== null) return;
@@ -131,11 +233,19 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
       window.visualViewport?.removeEventListener('resize', updateAfterRotation);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       landscapeQuery.removeEventListener('change', updateAfterRotation);
+      if (orientationSensorAttachedRef.current) {
+        window.removeEventListener('deviceorientation', handleDeviceOrientation, true);
+        orientationSensorAttachedRef.current = false;
+      }
+      if (orientationSensorTimeoutRef.current !== null) {
+        window.clearTimeout(orientationSensorTimeoutRef.current);
+        orientationSensorTimeoutRef.current = null;
+      }
       if (frameId !== null) window.cancelAnimationFrame(frameId);
       if (settleTimer !== null) window.clearTimeout(settleTimer);
       stopOrientationPolling();
     };
-  }, [updateOrientation, stopOrientationPolling]);
+  }, [updateOrientation, stopOrientationPolling, handleDeviceOrientation]);
   const updateZoom = (nextZoom: ZoomState) => {
     zoomRef.current = nextZoom;
     setZoom(nextZoom);
@@ -206,6 +316,7 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
     if (event.pointerType === 'touch') {
       event.currentTarget.setPointerCapture(event.pointerId);
       hasTouchPointerRef.current = true;
+      enableDeviceOrientation();
       updateOrientation();
       activeTouchPointers.current.set(event.pointerId, {
         x: event.clientX,
@@ -302,7 +413,7 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
     if (event.pointerType === 'mouse') setIsPressed(false);
   };
 
-  const canRevealImage = isPressed && !isLandscapeMobile;
+  const canRevealImage = isPressed && !isLandscapeMobile && !orientationSensorBlocked && !orientationSensorPending;
 
   return (
     <div 
@@ -451,6 +562,32 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
           }}
         />
 
+        {orientationSensorBlocked && (
+          <div
+            role="status"
+            style={{
+              position: 'fixed',
+              top: '16px',
+              left: '50%',
+              transform: 'translateX(-50%)',
+              zIndex: 31,
+              width: 'min(90vw, 420px)',
+              boxSizing: 'border-box',
+              padding: '11px 14px',
+              borderRadius: '12px',
+              color: 'white',
+              backgroundColor: 'rgba(0, 0, 0, 0.8)',
+              fontFamily: 'sans-serif',
+              fontSize: '13px',
+              lineHeight: 1.45,
+              textAlign: 'center',
+              pointerEvents: 'none',
+            }}
+          >
+            O navegador bloqueou o acesso à orientação. Permita Movimento e Orientação nas configurações do site e recarregue.
+          </div>
+        )}
+
         {!canRevealImage && (
           <>
             <div
@@ -475,10 +612,10 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
               }}
             >
               <div style={{ fontSize: '16px', fontWeight: 'bold' }}>
-                {isLandscapeMobile ? 'Imagem protegida na horizontal' : 'Mantenha os dois dedos pressionados ao mesmo tempo'}
+                {orientationSensorPending ? 'Ativando a detecção da orientação' : isLandscapeMobile ? 'Imagem protegida na horizontal' : 'Mantenha os dois dedos pressionados ao mesmo tempo'}
               </div>
               <div style={{ marginTop: '8px', fontSize: '13px', lineHeight: 1.4, fontWeight: 'normal' }}>
-                {isLandscapeMobile ? 'Volte para a posição vertical para revelar a imagem.' : 'No celular, coloque um dedo em cada círculo. Mova o esquerdo para tremer; a pinça controla o zoom.'}
+                {orientationSensorPending ? 'Se o navegador pedir acesso a Movimento e Orientação, permita.' : isLandscapeMobile ? 'Volte para a posição vertical para revelar a imagem.' : 'No celular, coloque um dedo em cada círculo. Mova o esquerdo para tremer; a pinça controla o zoom.'}
               </div>
               <div style={{ marginTop: '6px', fontSize: '12px', opacity: 0.8, fontWeight: 'normal' }}>
                 No computador, clique e segure para ver.
