@@ -10,6 +10,8 @@ interface ImageViewerProps {
 interface TouchPoint {
   x: number;
   y: number;
+  startX: number;
+  startY: number;
   zone: 'left' | 'right' | null;
   lastMovedAt: number;
 }
@@ -19,6 +21,8 @@ type FlatOrientation = 'portrait' | 'landscape' | 'unknown';
 
 const LANDSCAPE_ENTER_GAMMA = 30;
 const LANDSCAPE_EXIT_GAMMA = 20;
+// Ignore tiny touch jitter; a deliberate slide locks the image until release.
+const TOUCH_MOVEMENT_TOLERANCE_PX = 8;
 
 interface ZoomState {
   scale: number;
@@ -69,6 +73,7 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
   const leftTouchTargetRef = useRef<HTMLDivElement>(null);
   const rightTouchTargetRef = useRef<HTMLDivElement>(null);
   const activeTouchPointers = useRef(new Map<number, TouchPoint>());
+  const touchMovementLockedRef = useRef(false);
   const isLandscapeMobileRef = useRef(false);
   const hasTouchPointerRef = useRef(false);
   const physicalLandscapeRef = useRef<boolean | null>(null);
@@ -333,6 +338,7 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
   };
 
   const hasRequiredTouchPair = () => {
+    if (touchMovementLockedRef.current) return false;
     const zones = new Set(Array.from(activeTouchPointers.current.values(), (point) => point.zone));
     return zones.has('left') && zones.has('right');
   };
@@ -362,12 +368,15 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
 
   const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
     if (event.pointerType === 'touch') {
+      if (activeTouchPointers.current.size === 0) touchMovementLockedRef.current = false;
       event.currentTarget.setPointerCapture(event.pointerId);
       hasTouchPointerRef.current = true;
       const zone = getTouchZone(event.clientX, event.clientY);
       activeTouchPointers.current.set(event.pointerId, {
         x: event.clientX,
         y: event.clientY,
+        startX: event.clientX,
+        startY: event.clientY,
         zone,
         lastMovedAt: 0,
       });
@@ -394,6 +403,8 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
     if (!touchPoint) return;
     const deltaX = event.clientX - touchPoint.x;
     const deltaY = event.clientY - touchPoint.y;
+    const movedFromStart = Math.hypot(event.clientX - touchPoint.startX, event.clientY - touchPoint.startY);
+    if (movedFromStart > TOUCH_MOVEMENT_TOLERANCE_PX) touchMovementLockedRef.current = true;
     const now = performance.now();
     const zone = getTouchZone(event.clientX, event.clientY);
     activeTouchPointers.current.set(event.pointerId, { ...touchPoint, x: event.clientX, y: event.clientY, zone, lastMovedAt: now });
@@ -447,7 +458,10 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
   const handlePointerEnd = (event: PointerEvent<HTMLDivElement>) => {
     if (event.pointerType === 'touch') {
       activeTouchPointers.current.delete(event.pointerId);
-      if (activeTouchPointers.current.size === 0) stopOrientationPolling();
+      if (activeTouchPointers.current.size === 0) {
+        stopOrientationPolling();
+        touchMovementLockedRef.current = false;
+      }
       refreshPressedState();
       stopDirectionalShake();
       gestureMode.current = null;
