@@ -60,6 +60,7 @@ function isLandscapeFromRoll(gamma: number, previous: boolean | null): boolean {
 
 export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
   const [isPressed, setIsPressed] = useState(false);
+  const [isDesktopBrowser, setIsDesktopBrowser] = useState(true);
   const [isLandscapeMobile, setIsLandscapeMobile] = useState(false);
   const [flatOrientation, setFlatOrientation] = useState<FlatOrientation | null>(null);
   const [orientationSensorBlocked, setOrientationSensorBlocked] = useState(false);
@@ -91,6 +92,17 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
 
   useEffect(() => () => {
     if (shakeTimeout.current) clearTimeout(shakeTimeout.current);
+  }, []);
+
+  useEffect(() => {
+    const navigatorWithHints = navigator as Navigator & {
+      userAgentData?: { mobile?: boolean };
+    };
+    const mobileUserAgent = /android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent);
+    const reportsMobile = typeof navigatorWithHints.userAgentData?.mobile === 'boolean'
+      ? navigatorWithHints.userAgentData.mobile
+      : mobileUserAgent;
+    setIsDesktopBrowser(!reportsMobile);
   }, []);
 
   const updateOrientation = useCallback(() => {
@@ -391,7 +403,6 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
       return;
     }
 
-    if (event.pointerType === 'mouse') setIsPressed(true);
   };
 
   const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
@@ -478,7 +489,7 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
   };
 
   const flatPositionBlocked = flatOrientation === 'landscape' || flatOrientation === 'unknown';
-  const canRevealImage = isPressed && !isLandscapeMobile && !flatPositionBlocked && !orientationSensorBlocked && !orientationSensorPending;
+  const canRevealImage = isPressed && !isDesktopBrowser && !isLandscapeMobile && !flatPositionBlocked && !orientationSensorBlocked && !orientationSensorPending;
 
   return (
     <div 
@@ -683,13 +694,10 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
               }}
             >
               <div style={{ fontSize: '16px', fontWeight: 'bold' }}>
-                {orientationSensorPending ? 'Ativando a detecção da orientação' : flatOrientation === 'unknown' ? 'Levante o celular em retrato para calibrar' : flatOrientation === 'landscape' || isLandscapeMobile ? 'Imagem protegida fora do alinhamento de retrato' : 'Mantenha os dois dedos pressionados ao mesmo tempo'}
+                {isDesktopBrowser ? 'Imagem protegida no modo para computador' : orientationSensorPending ? 'Ativando a detecção da orientação' : flatOrientation === 'unknown' ? 'Levante o celular em retrato para calibrar' : flatOrientation === 'landscape' || isLandscapeMobile ? 'Imagem protegida fora do alinhamento de retrato' : 'Mantenha os dois dedos pressionados ao mesmo tempo'}
               </div>
               <div style={{ marginTop: '8px', fontSize: '13px', lineHeight: 1.4, fontWeight: 'normal' }}>
-                {orientationSensorPending ? 'Se o navegador pedir acesso a Movimento e Orientação, permita.' : flatOrientation === 'unknown' ? 'Depois de calibrar, você poderá apoiar o celular em retrato. Em paisagem, a imagem fica protegida.' : flatOrientation === 'landscape' || isLandscapeMobile ? 'Mantenha o celular alinhado em retrato. Inclinar de plano até erguido é permitido; virar para o lado não.' : 'No celular, coloque um dedo em cada círculo. Mova o esquerdo para tremer; a pinça controla o zoom.'}
-              </div>
-              <div style={{ marginTop: '6px', fontSize: '12px', opacity: 0.8, fontWeight: 'normal' }}>
-                No computador, clique e segure para ver.
+                {isDesktopBrowser ? 'Abra o VIP em um navegador móvel com o modo para computador desativado.' : orientationSensorPending ? 'Se o navegador pedir acesso a Movimento e Orientação, permita.' : flatOrientation === 'unknown' ? 'Depois de calibrar, você poderá apoiar o celular em retrato. Em paisagem, a imagem fica protegida.' : flatOrientation === 'landscape' || isLandscapeMobile ? 'Mantenha o celular alinhado em retrato. Inclinar de plano até erguido é permitido; virar para o lado não.' : 'No celular, coloque um dedo em cada círculo. Mova o esquerdo para tremer; a pinça controla o zoom.'}
               </div>
             </div>
           </>
