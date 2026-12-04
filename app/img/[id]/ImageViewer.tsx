@@ -15,6 +15,7 @@ interface TouchPoint {
 }
 
 type TouchGestureMode = 'direction' | 'zoom' | null;
+type FlatOrientation = 'portrait' | 'landscape' | 'unknown';
 
 interface ZoomState {
   scale: number;
@@ -28,10 +29,26 @@ interface PinchStart extends ZoomState {
   centerY: number;
 }
 
+function classifyFlatOrientation(
+  alpha: number | null,
+  portraitReferenceAlpha: number | null,
+): FlatOrientation {
+  if (alpha === null || portraitReferenceAlpha === null) return 'unknown';
+
+  const relativeAngle = ((alpha - portraitReferenceAlpha) % 360 + 360) % 360;
+  const nearestQuarterTurn = Math.round(relativeAngle / 90) % 4;
+  const expectedAngle = nearestQuarterTurn * 90;
+  const angleDifference = Math.abs(relativeAngle - expectedAngle);
+  const circularDifference = Math.min(angleDifference, 360 - angleDifference);
+
+  if (circularDifference > 25) return 'unknown';
+  return nearestQuarterTurn % 2 === 0 ? 'portrait' : 'landscape';
+}
+
 export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
   const [isPressed, setIsPressed] = useState(false);
   const [isLandscapeMobile, setIsLandscapeMobile] = useState(false);
-  const [isFlatDevice, setIsFlatDevice] = useState(false);
+  const [flatOrientation, setFlatOrientation] = useState<FlatOrientation | null>(null);
   const [orientationSensorBlocked, setOrientationSensorBlocked] = useState(false);
   const [orientationSensorPending, setOrientationSensorPending] = useState(false);
   const [zoom, setZoom] = useState<ZoomState>({ scale: 1, offsetX: 0, offsetY: 0 });
@@ -46,6 +63,7 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
   const isLandscapeMobileRef = useRef(false);
   const hasTouchPointerRef = useRef(false);
   const physicalLandscapeRef = useRef<boolean | null>(null);
+  const portraitReferenceAlphaRef = useRef<number | null>(null);
   const flatDeviceRef = useRef(false);
   const flatExitTimeoutRef = useRef<number | null>(null);
   const orientationSensorStartedRef = useRef(false);
@@ -97,6 +115,10 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
   const handleDeviceOrientation = useCallback((event: DeviceOrientationEvent) => {
     if (typeof event.beta !== 'number' || typeof event.gamma !== 'number') return;
 
+    const alpha = typeof event.alpha === 'number' && Number.isFinite(event.alpha)
+      ? event.alpha
+      : null;
+
     if (!orientationSensorReadyRef.current) {
       orientationSensorReadyRef.current = true;
       setOrientationSensorPending(false);
@@ -111,28 +133,33 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
     const gamma = Math.abs(event.gamma);
     const previous = physicalLandscapeRef.current;
 
-    // A flat phone can keep the screen in portrait while still exposing the image.
+    // A flat phone has no gravity-based portrait/landscape signal. Compare its
+    // in-plane rotation with the last clearly upright portrait reading instead.
     if (beta < 25 && gamma < 25) {
       if (flatExitTimeoutRef.current !== null) {
         window.clearTimeout(flatExitTimeoutRef.current);
         flatExitTimeoutRef.current = null;
       }
-      if (!flatDeviceRef.current) {
-        flatDeviceRef.current = true;
-        setIsFlatDevice(true);
-      }
-      if (previous !== null) {
-        physicalLandscapeRef.current = null;
+      flatDeviceRef.current = true;
+      const nextFlatOrientation = classifyFlatOrientation(alpha, portraitReferenceAlphaRef.current);
+      setFlatOrientation(nextFlatOrientation);
+      const nextIsLandscape = nextFlatOrientation !== 'portrait';
+      if (previous !== nextIsLandscape) {
+        physicalLandscapeRef.current = nextIsLandscape;
         updateOrientation();
       }
       return;
+    }
+
+    if (alpha !== null && beta >= 55 && gamma <= 35) {
+      portraitReferenceAlphaRef.current = alpha;
     }
 
     if (flatDeviceRef.current && flatExitTimeoutRef.current === null) {
       flatExitTimeoutRef.current = window.setTimeout(() => {
         flatExitTimeoutRef.current = null;
         flatDeviceRef.current = false;
-        setIsFlatDevice(false);
+        setFlatOrientation(null);
       }, 350);
     }
 
@@ -437,7 +464,8 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
     if (event.pointerType === 'mouse') setIsPressed(false);
   };
 
-  const canRevealImage = isPressed && !isLandscapeMobile && !isFlatDevice && !orientationSensorBlocked && !orientationSensorPending;
+  const flatPositionBlocked = flatOrientation === 'landscape' || flatOrientation === 'unknown';
+  const canRevealImage = isPressed && !isLandscapeMobile && !flatPositionBlocked && !orientationSensorBlocked && !orientationSensorPending;
 
   return (
     <div 
@@ -636,10 +664,10 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
               }}
             >
               <div style={{ fontSize: '16px', fontWeight: 'bold' }}>
-                {orientationSensorPending ? 'Ativando a detecção da orientação' : isFlatDevice ? 'Imagem protegida com o celular plano' : isLandscapeMobile ? 'Imagem protegida na horizontal' : 'Mantenha os dois dedos pressionados ao mesmo tempo'}
+                {orientationSensorPending ? 'Ativando a detecção da orientação' : flatOrientation === 'unknown' ? 'Levante o celular em retrato para calibrar' : flatOrientation === 'landscape' || isLandscapeMobile ? 'Imagem protegida na horizontal' : 'Mantenha os dois dedos pressionados ao mesmo tempo'}
               </div>
               <div style={{ marginTop: '8px', fontSize: '13px', lineHeight: 1.4, fontWeight: 'normal' }}>
-                {orientationSensorPending ? 'Se o navegador pedir acesso a Movimento e Orientação, permita.' : isFlatDevice ? 'Incline o celular para sair da posição plana e revelar a imagem.' : isLandscapeMobile ? 'Volte para a posição vertical para revelar a imagem.' : 'No celular, coloque um dedo em cada círculo. Mova o esquerdo para tremer; a pinça controla o zoom.'}
+                {orientationSensorPending ? 'Se o navegador pedir acesso a Movimento e Orientação, permita.' : flatOrientation === 'unknown' ? 'Depois de calibrar, você poderá apoiar o celular em retrato. Em paisagem, a imagem fica protegida.' : flatOrientation === 'landscape' ? 'Gire o celular para retrato para revelar a imagem.' : isLandscapeMobile ? 'Volte para a posição vertical para revelar a imagem.' : 'No celular, coloque um dedo em cada círculo. Mova o esquerdo para tremer; a pinça controla o zoom.'}
               </div>
               <div style={{ marginTop: '6px', fontSize: '12px', opacity: 0.8, fontWeight: 'normal' }}>
                 No computador, clique e segure para ver.
