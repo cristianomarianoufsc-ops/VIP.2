@@ -23,6 +23,7 @@ const LANDSCAPE_ENTER_GAMMA = 30;
 const LANDSCAPE_EXIT_GAMMA = 20;
 // Ignore tiny touch jitter; a deliberate slide locks the image until release.
 const TOUCH_MOVEMENT_TOLERANCE_PX = 8;
+const TOUCH_PRESSURE_LOCK_THRESHOLD = 0.75;
 
 interface ZoomState {
   scale: number;
@@ -359,6 +360,17 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
     setIsPressed(hasRequiredTouchPair());
   };
 
+  const lockOnHighTouchPressure = (event: PointerEvent<HTMLDivElement>) => {
+    if (
+      event.pointerType === 'touch' &&
+      Number.isFinite(event.pressure) &&
+      event.pressure >= TOUCH_PRESSURE_LOCK_THRESHOLD
+    ) {
+      touchMovementLockedRef.current = true;
+      refreshPressedState();
+    }
+  };
+
   const startPinch = () => {
     const points = Array.from(activeTouchPointers.current.values()).slice(0, 2);
     if (points.length < 2) {
@@ -381,6 +393,7 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
   const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
     if (event.pointerType === 'touch') {
       if (activeTouchPointers.current.size === 0) touchMovementLockedRef.current = false;
+      lockOnHighTouchPressure(event);
       event.currentTarget.setPointerCapture(event.pointerId);
       hasTouchPointerRef.current = true;
       const zone = getTouchZone(event.clientX, event.clientY);
@@ -409,6 +422,7 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
     if (event.pointerType !== 'touch') return;
     updateOrientation();
     if (!activeTouchPointers.current.has(event.pointerId)) return;
+    lockOnHighTouchPressure(event);
 
     const touchPoint = activeTouchPointers.current.get(event.pointerId);
     if (!touchPoint) return;
@@ -697,7 +711,7 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
                 {isDesktopBrowser ? 'Imagem protegida no modo para computador' : orientationSensorPending ? 'Ativando a detecção da orientação' : flatOrientation === 'unknown' ? 'Levante o celular em retrato para calibrar' : flatOrientation === 'landscape' || isLandscapeMobile ? 'Imagem protegida fora do alinhamento de retrato' : 'Mantenha os dois dedos pressionados ao mesmo tempo'}
               </div>
               <div style={{ marginTop: '8px', fontSize: '13px', lineHeight: 1.4, fontWeight: 'normal' }}>
-                {isDesktopBrowser ? 'Abra o VIP em um navegador móvel com o modo para computador desativado.' : orientationSensorPending ? 'Se o navegador pedir acesso a Movimento e Orientação, permita.' : flatOrientation === 'unknown' ? 'Depois de calibrar, você poderá apoiar o celular em retrato. Em paisagem, a imagem fica protegida.' : flatOrientation === 'landscape' || isLandscapeMobile ? 'Mantenha o celular alinhado em retrato. Inclinar de plano até erguido é permitido; virar para o lado não.' : 'No celular, coloque um dedo em cada círculo. Mova o esquerdo para tremer; a pinça controla o zoom.'}
+                {isDesktopBrowser ? 'Abra o VIP em um navegador móvel com o modo para computador desativado.' : orientationSensorPending ? 'Se o navegador pedir acesso a Movimento e Orientação, permita.' : flatOrientation === 'unknown' ? 'Depois de calibrar, você poderá apoiar o celular em retrato. Em paisagem, a imagem fica protegida.' : flatOrientation === 'landscape' || isLandscapeMobile ? 'Mantenha o celular alinhado em retrato. Inclinar de plano até erguido é permitido; virar para o lado não.' : 'No celular, coloque um dedo em cada círculo. Mova o esquerdo para tremer; a pinça controla o zoom. Se o aparelho detectar pressão forte, a imagem bloqueará até soltar os dedos.'}
               </div>
             </div>
           </>
