@@ -521,6 +521,12 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
         @media (orientation: landscape) and (hover: none) {
           .vip-protected-image { filter: blur(40px) !important; }
         }
+        @media (orientation: portrait) and (hover: none) {
+          .vip-protected-image {
+            max-width: 90vw !important;
+            max-height: 86vh !important;
+          }
+        }
       `}</style>
       <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', maxWidth: '100%', maxHeight: '100%' }}>
         <div
@@ -593,8 +599,8 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
           aria-hidden="true"
           style={{
             position: 'fixed',
-            top: '8%',
-            left: '8%',
+            top: 'max(12px, env(safe-area-inset-top, 0px))',
+            left: 'max(12px, env(safe-area-inset-left, 0px))',
             zIndex: 20,
             width: 'clamp(64px, 18vw, 84px)',
             aspectRatio: '1',
@@ -612,8 +618,8 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
           aria-hidden="true"
           style={{
             position: 'fixed',
-            bottom: '8%',
-            right: '8%',
+            bottom: 'max(12px, env(safe-area-inset-bottom, 0px))',
+            right: 'max(12px, env(safe-area-inset-right, 0px))',
             zIndex: 20,
             width: 'clamp(64px, 18vw, 84px)',
             aspectRatio: '1',
