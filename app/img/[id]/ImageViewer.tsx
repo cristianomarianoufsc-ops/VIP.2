@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 
 interface ImageViewerProps {
   imageUrl: string;
@@ -41,7 +41,8 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
   const rightTouchTargetRef = useRef<HTMLDivElement>(null);
   const activeTouchPointers = useRef(new Map<number, TouchPoint>());
   const isLandscapeMobileRef = useRef(false);
-  const requireFreshPressRef = useRef(false);
+  const hasTouchPointerRef = useRef(false);
+  const orientationPollingRef = useRef<number | null>(null);
   const pinchStart = useRef<PinchStart | null>(null);
   const gestureMode = useRef<TouchGestureMode>(null);
   const shakeTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -50,53 +51,91 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
     if (shakeTimeout.current) clearTimeout(shakeTimeout.current);
   }, []);
 
-  useEffect(() => {
+  const updateOrientation = useCallback(() => {
     const landscapeQuery = window.matchMedia('(orientation: landscape)');
     const coarsePointerQuery = window.matchMedia('(pointer: coarse)');
+    const screenOrientation = window.screen.orientation;
+    const legacyOrientation = (window as Window & { orientation?: number }).orientation;
+    const visualViewport = window.visualViewport;
+    const hasTouchInput =
+      hasTouchPointerRef.current ||
+      navigator.maxTouchPoints > 0 ||
+      'ontouchstart' in window ||
+      coarsePointerQuery.matches;
+    const screenIsLandscape =
+      Boolean(screenOrientation?.type.startsWith('landscape')) ||
+      screenOrientation?.angle === 90 ||
+      screenOrientation?.angle === 270 ||
+      (typeof legacyOrientation === 'number' && Math.abs(legacyOrientation) === 90) ||
+      window.screen.width > window.screen.height;
+    const nextIsLandscapeMobile =
+      hasTouchInput &&
+      (landscapeQuery.matches ||
+        window.innerWidth > window.innerHeight ||
+        Boolean(visualViewport && visualViewport.width > visualViewport.height) ||
+        screenIsLandscape);
 
-    const updateOrientation = () => {
-      const hasTouchInput =
-        navigator.maxTouchPoints > 0 ||
-        'ontouchstart' in window ||
-        coarsePointerQuery.matches;
-      const screenIsLandscape = window.screen.orientation?.type.startsWith('landscape') ?? false;
-      const nextIsLandscapeMobile =
-        hasTouchInput &&
-        (landscapeQuery.matches ||
-          window.innerWidth > window.innerHeight ||
-          screenIsLandscape);
-      const wasLandscapeMobile = isLandscapeMobileRef.current;
-
+    if (nextIsLandscapeMobile !== isLandscapeMobileRef.current) {
       isLandscapeMobileRef.current = nextIsLandscapeMobile;
       setIsLandscapeMobile(nextIsLandscapeMobile);
-
-      if (nextIsLandscapeMobile && !wasLandscapeMobile) {
-        requireFreshPressRef.current = true;
-        setIsPressed(false);
-        pinchStart.current = null;
-        gestureMode.current = null;
-        if (shakeTimeout.current) clearTimeout(shakeTimeout.current);
-        shakeTimeout.current = null;
-        setIsShaking(false);
-      } else if (!nextIsLandscapeMobile && activeTouchPointers.current.size === 0) {
-        requireFreshPressRef.current = false;
-      }
-    };
-
-    updateOrientation();
-    window.addEventListener('resize', updateOrientation);
-    window.addEventListener('orientationchange', updateOrientation);
-    window.screen.orientation?.addEventListener('change', updateOrientation);
-    window.visualViewport?.addEventListener('resize', updateOrientation);
-
-    return () => {
-      window.removeEventListener('resize', updateOrientation);
-      window.removeEventListener('orientationchange', updateOrientation);
-      window.screen.orientation?.removeEventListener('change', updateOrientation);
-      window.visualViewport?.removeEventListener('resize', updateOrientation);
-    };
+    }
   }, []);
 
+  const startOrientationPolling = useCallback(() => {
+    if (orientationPollingRef.current !== null) return;
+    orientationPollingRef.current = window.setInterval(updateOrientation, 120);
+  }, [updateOrientation]);
+
+  const stopOrientationPolling = useCallback(() => {
+    if (orientationPollingRef.current === null) return;
+    window.clearInterval(orientationPollingRef.current);
+    orientationPollingRef.current = null;
+  }, []);
+
+  useEffect(() => {
+    const landscapeQuery = window.matchMedia('(orientation: landscape)');
+    let frameId: number | null = null;
+    let settleTimer: number | null = null;
+
+    const updateAfterRotation = () => {
+      updateOrientation();
+      if (frameId !== null) window.cancelAnimationFrame(frameId);
+      frameId = window.requestAnimationFrame(() => {
+        frameId = null;
+        updateOrientation();
+      });
+      if (settleTimer !== null) window.clearTimeout(settleTimer);
+      settleTimer = window.setTimeout(() => {
+        settleTimer = null;
+        updateOrientation();
+      }, 150);
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') updateAfterRotation();
+    };
+
+    updateAfterRotation();
+    window.addEventListener('resize', updateAfterRotation);
+    window.addEventListener('orientationchange', updateAfterRotation);
+    window.addEventListener('pageshow', updateAfterRotation);
+    window.screen.orientation?.addEventListener('change', updateAfterRotation);
+    window.visualViewport?.addEventListener('resize', updateAfterRotation);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    landscapeQuery.addEventListener('change', updateAfterRotation);
+
+    return () => {
+      window.removeEventListener('resize', updateAfterRotation);
+      window.removeEventListener('orientationchange', updateAfterRotation);
+      window.removeEventListener('pageshow', updateAfterRotation);
+      window.screen.orientation?.removeEventListener('change', updateAfterRotation);
+      window.visualViewport?.removeEventListener('resize', updateAfterRotation);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      landscapeQuery.removeEventListener('change', updateAfterRotation);
+      if (frameId !== null) window.cancelAnimationFrame(frameId);
+      if (settleTimer !== null) window.clearTimeout(settleTimer);
+      stopOrientationPolling();
+    };
+  }, [updateOrientation, stopOrientationPolling]);
   const updateZoom = (nextZoom: ZoomState) => {
     zoomRef.current = nextZoom;
     setZoom(nextZoom);
@@ -141,11 +180,7 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
   };
 
   const refreshPressedState = () => {
-    setIsPressed(
-      !isLandscapeMobileRef.current &&
-      !requireFreshPressRef.current &&
-      hasRequiredTouchPair(),
-    );
+    setIsPressed(hasRequiredTouchPair());
   };
 
   const startPinch = () => {
@@ -170,17 +205,15 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
   const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
     if (event.pointerType === 'touch') {
       event.currentTarget.setPointerCapture(event.pointerId);
-      if (isLandscapeMobileRef.current) {
-        requireFreshPressRef.current = true;
-        setIsPressed(false);
-        return;
-      }
+      hasTouchPointerRef.current = true;
+      updateOrientation();
       activeTouchPointers.current.set(event.pointerId, {
         x: event.clientX,
         y: event.clientY,
         zone: getTouchZone(event.clientX, event.clientY),
         lastMovedAt: 0,
       });
+      startOrientationPolling();
       refreshPressedState();
       if (activeTouchPointers.current.size === 2) {
         gestureMode.current = null;
@@ -193,7 +226,9 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
   };
 
   const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
-    if (event.pointerType !== 'touch' || !activeTouchPointers.current.has(event.pointerId)) return;
+    if (event.pointerType !== 'touch') return;
+    updateOrientation();
+    if (!activeTouchPointers.current.has(event.pointerId)) return;
 
     const touchPoint = activeTouchPointers.current.get(event.pointerId);
     if (!touchPoint) return;
@@ -251,7 +286,7 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
   const handlePointerEnd = (event: PointerEvent<HTMLDivElement>) => {
     if (event.pointerType === 'touch') {
       activeTouchPointers.current.delete(event.pointerId);
-      if (activeTouchPointers.current.size === 0) requireFreshPressRef.current = false;
+      if (activeTouchPointers.current.size === 0) stopOrientationPolling();
       refreshPressedState();
       stopDirectionalShake();
       gestureMode.current = null;
@@ -307,6 +342,9 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
           animation: vip-image-directional-shake 90ms linear infinite;
           will-change: transform;
         }
+        @media (orientation: landscape) and (hover: none) {
+          .vip-protected-image { filter: blur(40px) !important; }
+        }
       `}</style>
       <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', maxWidth: '100%', maxHeight: '100%' }}>
         <div
@@ -324,6 +362,7 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
           } as CSSProperties}
         >
         <img 
+          className="vip-protected-image"
           ref={imageRef}
           src={imageUrl} 
           alt={fileName} 
@@ -388,7 +427,6 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
             backgroundColor: 'rgba(0, 230, 118, 0.12)',
             boxShadow: '0 0 0 8px rgba(0, 230, 118, 0.08), 0 0 28px rgba(0, 230, 118, 0.24)',
             pointerEvents: 'none',
-            display: isLandscapeMobile ? 'none' : 'block',
             opacity: canRevealImage ? 0 : 1,
             transition: 'opacity 0.15s ease-in-out',
           }}
@@ -408,40 +446,12 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
             backgroundColor: 'rgba(0, 230, 118, 0.12)',
             boxShadow: '0 0 0 8px rgba(0, 230, 118, 0.08), 0 0 28px rgba(0, 230, 118, 0.24)',
             pointerEvents: 'none',
-            display: isLandscapeMobile ? 'none' : 'block',
             opacity: canRevealImage ? 0 : 1,
             transition: 'opacity 0.15s ease-in-out',
           }}
         />
 
-        {isLandscapeMobile ? (
-          <div
-            role="status"
-            style={{
-              position: 'fixed',
-              inset: 0,
-              zIndex: 30,
-              display: 'grid',
-              placeItems: 'center',
-              padding: '24px',
-              boxSizing: 'border-box',
-              color: 'white',
-              backgroundColor: '#000',
-              fontFamily: 'sans-serif',
-              textAlign: 'center',
-              pointerEvents: 'auto',
-            }}
-          >
-            <div style={{ width: 'min(82vw, 380px)' }}>
-              <div style={{ fontSize: '18px', fontWeight: 'bold' }}>
-                Volte para a posição vertical
-              </div>
-              <div style={{ marginTop: '10px', fontSize: '14px', lineHeight: 1.5 }}>
-                A visualização foi bloqueada. Volte para a vertical, solte os dedos e pressione os dois círculos novamente.
-              </div>
-            </div>
-          </div>
-        ) : !canRevealImage && (
+        {!canRevealImage && (
           <>
             <div
               role="status"
@@ -465,10 +475,10 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
               }}
             >
               <div style={{ fontSize: '16px', fontWeight: 'bold' }}>
-                Mantenha os dois dedos pressionados ao mesmo tempo
+                {isLandscapeMobile ? 'Imagem protegida na horizontal' : 'Mantenha os dois dedos pressionados ao mesmo tempo'}
               </div>
               <div style={{ marginTop: '8px', fontSize: '13px', lineHeight: 1.4, fontWeight: 'normal' }}>
-                No celular, coloque um dedo em cada círculo. Mova o esquerdo para tremer; a pinça controla o zoom.
+                {isLandscapeMobile ? 'Volte para a posição vertical para revelar a imagem.' : 'No celular, coloque um dedo em cada círculo. Mova o esquerdo para tremer; a pinça controla o zoom.'}
               </div>
               <div style={{ marginTop: '6px', fontSize: '12px', opacity: 0.8, fontWeight: 'normal' }}>
                 No computador, clique e segure para ver.
