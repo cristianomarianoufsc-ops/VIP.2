@@ -17,6 +17,9 @@ interface TouchPoint {
 type TouchGestureMode = 'direction' | 'zoom' | null;
 type FlatOrientation = 'portrait' | 'landscape' | 'unknown';
 
+const LANDSCAPE_ENTER_GAMMA = 30;
+const LANDSCAPE_EXIT_GAMMA = 20;
+
 interface ZoomState {
   scale: number;
   offsetX: number;
@@ -43,6 +46,12 @@ function classifyFlatOrientation(
 
   if (circularDifference > 25) return 'unknown';
   return nearestQuarterTurn % 2 === 0 ? 'portrait' : 'landscape';
+}
+
+function isLandscapeFromRoll(gamma: number, previous: boolean | null): boolean {
+  if (previous === true) return gamma >= LANDSCAPE_EXIT_GAMMA;
+  if (previous === false) return gamma >= LANDSCAPE_ENTER_GAMMA;
+  return gamma > LANDSCAPE_EXIT_GAMMA;
 }
 
 export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
@@ -151,7 +160,7 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
       return;
     }
 
-    if (alpha !== null && beta >= 55 && gamma <= 35) {
+    if (alpha !== null && beta >= 55 && gamma <= LANDSCAPE_EXIT_GAMMA) {
       portraitReferenceAlphaRef.current = alpha;
     }
 
@@ -163,18 +172,7 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
       }, 350);
     }
 
-    let next: boolean;
-    if (previous === true) {
-      next = gamma >= 35;
-    } else if (previous === false) {
-      next = gamma >= 55;
-    } else if (gamma >= 55) {
-      next = true;
-    } else if (gamma <= 35 || beta >= 55) {
-      next = false;
-    } else {
-      return;
-    }
+    const next = isLandscapeFromRoll(gamma, previous);
 
     if (next !== previous) {
       physicalLandscapeRef.current = next;
@@ -664,10 +662,10 @@ export default function ImageViewer({ imageUrl, fileName }: ImageViewerProps) {
               }}
             >
               <div style={{ fontSize: '16px', fontWeight: 'bold' }}>
-                {orientationSensorPending ? 'Ativando a detecção da orientação' : flatOrientation === 'unknown' ? 'Levante o celular em retrato para calibrar' : flatOrientation === 'landscape' || isLandscapeMobile ? 'Imagem protegida na horizontal' : 'Mantenha os dois dedos pressionados ao mesmo tempo'}
+                {orientationSensorPending ? 'Ativando a detecção da orientação' : flatOrientation === 'unknown' ? 'Levante o celular em retrato para calibrar' : flatOrientation === 'landscape' || isLandscapeMobile ? 'Imagem protegida fora do alinhamento de retrato' : 'Mantenha os dois dedos pressionados ao mesmo tempo'}
               </div>
               <div style={{ marginTop: '8px', fontSize: '13px', lineHeight: 1.4, fontWeight: 'normal' }}>
-                {orientationSensorPending ? 'Se o navegador pedir acesso a Movimento e Orientação, permita.' : flatOrientation === 'unknown' ? 'Depois de calibrar, você poderá apoiar o celular em retrato. Em paisagem, a imagem fica protegida.' : flatOrientation === 'landscape' ? 'Gire o celular para retrato para revelar a imagem.' : isLandscapeMobile ? 'Volte para a posição vertical para revelar a imagem.' : 'No celular, coloque um dedo em cada círculo. Mova o esquerdo para tremer; a pinça controla o zoom.'}
+                {orientationSensorPending ? 'Se o navegador pedir acesso a Movimento e Orientação, permita.' : flatOrientation === 'unknown' ? 'Depois de calibrar, você poderá apoiar o celular em retrato. Em paisagem, a imagem fica protegida.' : flatOrientation === 'landscape' || isLandscapeMobile ? 'Mantenha o celular alinhado em retrato. Inclinar de plano até erguido é permitido; virar para o lado não.' : 'No celular, coloque um dedo em cada círculo. Mova o esquerdo para tremer; a pinça controla o zoom.'}
               </div>
               <div style={{ marginTop: '6px', fontSize: '12px', opacity: 0.8, fontWeight: 'normal' }}>
                 No computador, clique e segure para ver.
